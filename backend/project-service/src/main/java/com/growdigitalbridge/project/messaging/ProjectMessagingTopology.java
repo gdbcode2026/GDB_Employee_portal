@@ -16,7 +16,8 @@ import org.springframework.context.annotation.Configuration;
  * docs/architecture/MICROSERVICES.md lists Project's own events as "Deferred project events"
  * (no approved consumer yet), so no queue/listener is declared here - Project only produces.
  * The events below (project.created.v1, project.updated.v1, project.member-added.v1,
- * project.member-removed.v1, task.created.v1, task.assigned.v1, task.status-changed.v1) use
+ * project.member-removed.v1, project.member-role-changed.v1, task.created.v1, task.assigned.v1,
+ * task.status-changed.v1) use
  * the platform's established envelope/exchange/routing-key conventions so they are ready for
  * an approved consumer, and are already captured by Audit Service's catch-all ("#") binding
  * today, fulfilling DATABASE.md's "membership/assignment audited" requirement without

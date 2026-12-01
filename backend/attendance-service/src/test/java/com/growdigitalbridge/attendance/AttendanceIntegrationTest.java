@@ -7,9 +7,13 @@ import com.growdigitalbridge.attendance.api.dto.RegularizationDtos;
 import com.growdigitalbridge.attendance.api.dto.WfhRequestDtos;
 import com.growdigitalbridge.attendance.client.EmployeeClient;
 import com.growdigitalbridge.attendance.client.OrganizationClient;
+import com.growdigitalbridge.attendance.domain.AttendanceRecord;
+import com.growdigitalbridge.attendance.repository.AttendanceRecordRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -28,6 +32,7 @@ import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -69,6 +74,134 @@ class AttendanceIntegrationTest {
 
     @MockitoBean
     private OrganizationClient organizationClient;
+
+    @Autowired
+    private AttendanceRecordRepository recordRepository;
+
+    /*
+     * Date-filter regression tests. A supplied from/to used to fail on real PostgreSQL with
+     * "could not determine data type of parameter $2" (HTTP 500). Each test below owns a distinct
+     * historical or far-future year, so records created by the other tests in this class (all on
+     * or near today) can never fall inside an asserted range.
+     */
+
+    @Test
+    void ownHistoryHonoursEveryCombinationOfDateAndStatusFilters() throws Exception {
+        UUID self = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        for (int day = 1; day <= 5; day++) {
+            AttendanceRecord record = seedRecord(self, LocalDate.of(2001, 3, day));
+            if (day == 3) {
+                record.finalizeRecord("test", Instant.now());
+                recordRepository.save(record);
+            }
+        }
+        seedRecord(other, LocalDate.of(2001, 3, 3));
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(self));
+        String me = "/api/v1/attendance/me";
+
+        // Neither bound: unchanged behaviour, newest first.
+        assertThat(search("attendance.read.self", me))
+                .containsExactly(row(self, "2001-03-05"), row(self, "2001-03-04"), row(self, "2001-03-03"),
+                        row(self, "2001-03-02"), row(self, "2001-03-01"));
+        // Both bounds, inclusive on each side.
+        assertThat(search("attendance.read.self", me + "?from=2001-03-02&to=2001-03-04"))
+                .containsExactly(row(self, "2001-03-04"), row(self, "2001-03-03"), row(self, "2001-03-02"));
+        assertThat(search("attendance.read.self", me + "?from=2001-03-04"))
+                .containsExactly(row(self, "2001-03-05"), row(self, "2001-03-04"));
+        assertThat(search("attendance.read.self", me + "?to=2001-03-02"))
+                .containsExactly(row(self, "2001-03-02"), row(self, "2001-03-01"));
+        assertThat(search("attendance.read.self", me + "?from=2001-03-03&to=2001-03-03"))
+                .containsExactly(row(self, "2001-03-03"));
+        assertThat(search("attendance.read.self", me + "?from=2001-03-04&to=2001-03-02")).isEmpty();
+        // Status filter, alone and combined with dates.
+        assertThat(search("attendance.read.self", me + "?status=FINALIZED"))
+                .containsExactly(row(self, "2001-03-03"));
+        assertThat(search("attendance.read.self", me + "?status=DRAFT&from=2001-03-02&to=2001-03-04"))
+                .containsExactly(row(self, "2001-03-04"), row(self, "2001-03-02"));
+        assertThat(search("attendance.read.self", me + "?status=FINALIZED&from=2001-03-04")).isEmpty();
+
+        // The collection endpoint with self scope stays restricted to the caller when dates are used.
+        String list = "/api/v1/attendance";
+        assertThat(search("attendance.read.self", list + "?from=2001-03-03&to=2001-03-03"))
+                .containsExactly(row(self, "2001-03-03"));
+        assertThat(search("attendance.read.self", list + "?employeeId=" + other + "&from=2001-03-01&to=2001-03-05"))
+                .isEmpty();
+    }
+
+    @Test
+    void teamScopedSearchWithDatesNeverReturnsEmployeesOutsideTheTeam() throws Exception {
+        UUID manager = UUID.randomUUID();
+        UUID member = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
+        for (int day = 1; day <= 3; day++) {
+            seedRecord(member, LocalDate.of(2002, 5, day));
+        }
+        seedRecord(outsider, LocalDate.of(2002, 5, 2));
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(manager));
+        when(organizationClient.resolveTeamScope(manager)).thenReturn(Set.of(member));
+        String list = "/api/v1/attendance";
+
+        assertThat(search("attendance.read.team", list))
+                .containsExactly(row(member, "2002-05-03"), row(member, "2002-05-02"), row(member, "2002-05-01"));
+        assertThat(search("attendance.read.team", list + "?from=2002-05-01&to=2002-05-02"))
+                .containsExactly(row(member, "2002-05-02"), row(member, "2002-05-01"));
+        assertThat(search("attendance.read.team", list + "?from=2002-05-02"))
+                .containsExactly(row(member, "2002-05-03"), row(member, "2002-05-02"));
+        assertThat(search("attendance.read.team", list + "?to=2002-05-01"))
+                .containsExactly(row(member, "2002-05-01"));
+        assertThat(search("attendance.read.team", list + "?employeeId=" + member + "&from=2002-05-02&to=2002-05-02"))
+                .containsExactly(row(member, "2002-05-02"));
+        assertThat(search("attendance.read.team", list + "?employeeId=" + outsider + "&from=2002-05-01&to=2002-05-03"))
+                .isEmpty();
+    }
+
+    @Test
+    void organisationWideSearchHonoursEveryCombinationOfDateFilters() throws Exception {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        seedRecord(first, LocalDate.of(1990, 1, 1));
+        seedRecord(first, LocalDate.of(1990, 1, 2));
+        seedRecord(second, LocalDate.of(1990, 1, 3));
+        seedRecord(first, LocalDate.of(2090, 1, 1));
+        seedRecord(second, LocalDate.of(2090, 1, 2));
+        String list = "/api/v1/attendance";
+
+        assertThat(search("attendance.read.all", list + "?size=200"))
+                .contains(row(first, "1990-01-01"), row(first, "1990-01-02"), row(second, "1990-01-03"),
+                        row(first, "2090-01-01"), row(second, "2090-01-02"));
+        assertThat(search("attendance.read.all", list + "?from=1990-01-02&to=1990-01-03"))
+                .containsExactly(row(second, "1990-01-03"), row(first, "1990-01-02"));
+        assertThat(search("attendance.read.all", list + "?from=2090-01-01"))
+                .containsExactly(row(second, "2090-01-02"), row(first, "2090-01-01"));
+        assertThat(search("attendance.read.all", list + "?to=1990-01-02"))
+                .containsExactly(row(first, "1990-01-02"), row(first, "1990-01-01"));
+        assertThat(search("attendance.read.all", list + "?status=DRAFT&to=1990-01-03"))
+                .containsExactly(row(second, "1990-01-03"), row(first, "1990-01-02"), row(first, "1990-01-01"));
+        // read.all with an employeeId goes through the scoped query.
+        assertThat(search("attendance.read.all", list + "?employeeId=" + second + "&from=1990-01-01&to=2090-12-31"))
+                .containsExactly(row(second, "2090-01-02"), row(second, "1990-01-03"));
+    }
+
+    private AttendanceRecord seedRecord(UUID employeeRef, LocalDate workDate) {
+        Instant checkIn = workDate.atStartOfDay(ZoneOffset.UTC).toInstant().plusSeconds(9 * 3600);
+        return recordRepository.save(new AttendanceRecord(UUID.randomUUID(), employeeRef, workDate, checkIn, "test", Instant.now()));
+    }
+
+    private static String row(UUID employeeRef, String workDate) {
+        return employeeRef + "|" + workDate;
+    }
+
+    /** Performs a real GET through the security chain and returns each item as "employeeRef|workDate". */
+    private List<String> search(String authority, String url) throws Exception {
+        MvcResult result = mockMvc.perform(get(url).with(jwt().authorities(new SimpleGrantedAuthority(authority))))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<String> rows = new ArrayList<>();
+        objectMapper.readTree(result.getResponse().getContentAsString()).get("items")
+                .forEach(item -> rows.add(item.get("employeeRef").asText() + "|" + item.get("workDate").asText()));
+        return rows;
+    }
 
     @Test
     void checkInThenCheckOutLifecycleAndDuplicateGuardsWorkEndToEnd() throws Exception {

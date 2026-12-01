@@ -74,11 +74,15 @@ public class ProjectAccessGuard {
         return ProjectListScope.denied();
     }
 
+    public boolean isRemovedMember(UUID projectId, UUID employeeRef) {
+        return membershipRepository.existsByProjectIdAndEmployeeRefAndStatus(projectId, employeeRef, MembershipStatus.REMOVED);
+    }
+
     /**
-     * Resolves the set of employee references whose tasks the caller may see/act on, from
-     * whichever of task.manage.self/team the caller holds (a Team Lead typically holds both,
-     * per RBAC.md's role mapping, so the sets are unioned). {@code project.manage} bypasses
-     * this entirely (unrestricted).
+     * Resolves who the caller is and whose tasks their authorities reach: themself
+     * (task.manage.self or task.manage.team) and, with task.manage.team, the employees reporting
+     * to them. Project membership is applied per task by {@link #canAccessTask}.
+     * {@code project.manage} bypasses this entirely (unrestricted).
      */
     public TaskScope resolveTaskScope(Authentication authentication) {
         if (canManageProjects(authentication)) {
@@ -93,42 +97,54 @@ public class ProjectAccessGuard {
         if (self.isEmpty()) {
             return TaskScope.denied();
         }
-        Set<UUID> assigneeRefs = new HashSet<>();
-        if (hasSelf) {
-            assigneeRefs.add(self.get());
-        }
+        Set<UUID> reportRefs = new HashSet<>();
         if (hasTeam) {
-            assigneeRefs.addAll(organizationClient.resolveTeamScope(self.get()));
+            reportRefs.addAll(organizationClient.resolveTeamScope(self.get()));
+            reportRefs.remove(self.get());
         }
-        return TaskScope.restrictedTo(assigneeRefs);
-    }
-
-    /** Whether the caller may act on a task assigned to {@code assigneeRef} (may be null for an unassigned task). */
-    public boolean canAccessTask(Authentication authentication, UUID assigneeRef) {
-        if (canManageProjects(authentication)) {
-            return true;
-        }
-        TaskScope scope = resolveTaskScope(authentication);
-        return scope.allowed() && assigneeRef != null && scope.assigneeRefs().contains(assigneeRef);
+        return TaskScope.restrictedTo(self.get(), reportRefs, hasTeam);
     }
 
     /**
-     * Whether the caller may change any field of a task assigned to {@code assigneeRef} -
-     * project.manage or a team-scope match. A self-only match (the assignee updating their
-     * own task) is deliberately excluded here: TaskService restricts that case to status/
-     * priority changes only, since an individual contributor reassigning or retitling their
-     * own task is not a documented capability.
+     * Whether the caller may see and update a task of {@code projectId} assigned to
+     * {@code assigneeRef} (null for an unassigned task):
+     * <ul>
+     * <li>their own task, only while an active member of that project;</li>
+     * <li>an unassigned task, only as a team lead who is an active member of that project;</li>
+     * <li>a report's task, unless they have been removed from that project. Reporting line is
+     * enough here even for a lead who never joined, but confers nothing else.</li>
+     * </ul>
+     * The project membership role ({@code LEAD}/{@code MEMBER}) is not consulted.
+     * {@code TaskRepository#searchVisible} applies the same rule to listings.
      */
-    public boolean canFullyManageTask(Authentication authentication, UUID assigneeRef) {
-        if (canManageProjects(authentication)) {
-            return true;
-        }
-        if (!hasAuthority(authentication, "task.manage.team") || assigneeRef == null) {
+    public boolean canAccessTask(TaskScope scope, UUID projectId, UUID assigneeRef) {
+        if (!scope.allowed()) {
             return false;
         }
-        return resolveSelf(authentication)
-                .map(self -> organizationClient.resolveTeamScope(self).contains(assigneeRef))
-                .orElse(false);
+        if (scope.unrestricted()) {
+            return true;
+        }
+        if (assigneeRef == null) {
+            return scope.leadsTeam() && isActiveMember(projectId, scope.self());
+        }
+        if (assigneeRef.equals(scope.self())) {
+            return isActiveMember(projectId, scope.self());
+        }
+        return scope.reportRefs().contains(assigneeRef) && !isRemovedMember(projectId, scope.self());
+    }
+
+    /**
+     * Whether the caller may change any field of the task: project.manage, or a team lead who may
+     * access it. With only task.manage.self, TaskService limits the caller to status and priority.
+     */
+    public boolean canFullyManageTask(TaskScope scope, UUID projectId, UUID assigneeRef) {
+        return (scope.unrestricted() || scope.leadsTeam()) && canAccessTask(scope, projectId, assigneeRef);
+    }
+
+    /** Whom the caller may give a task to: without project.manage, only themself or a report. */
+    public boolean mayAssignTo(TaskScope scope, UUID assigneeRef) {
+        return scope.unrestricted()
+                || (scope.allowed() && (assigneeRef.equals(scope.self()) || scope.reportRefs().contains(assigneeRef)));
     }
 
     private boolean hasAuthority(Authentication authentication, String authority) {
@@ -141,9 +157,21 @@ public class ProjectAccessGuard {
         public static ProjectListScope denied() { return new ProjectListScope(false, false, Set.of()); }
     }
 
-    public record TaskScope(boolean allowed, boolean unrestricted, Set<UUID> assigneeRefs) {
-        public static TaskScope all() { return new TaskScope(true, true, Set.of()); }
-        public static TaskScope restrictedTo(Set<UUID> ids) { return new TaskScope(true, false, ids); }
-        public static TaskScope denied() { return new TaskScope(false, false, Set.of()); }
+    /** {@code self} is null when unrestricted or denied; {@code leadsTeam} means task.manage.team or unrestricted. */
+    public record TaskScope(boolean allowed, boolean unrestricted, UUID self, Set<UUID> reportRefs, boolean leadsTeam) {
+        public static TaskScope all() { return new TaskScope(true, true, null, Set.of(), true); }
+        public static TaskScope restrictedTo(UUID self, Set<UUID> reportRefs, boolean leadsTeam) {
+            return new TaskScope(true, false, self, Set.copyOf(reportRefs), leadsTeam);
+        }
+        public static TaskScope denied() { return new TaskScope(false, false, null, Set.of(), false); }
+
+        /** Employees whose assigned tasks the caller's authorities reach, before project membership is applied. */
+        public Set<UUID> assigneeRefs() {
+            Set<UUID> refs = new HashSet<>(reportRefs);
+            if (self != null) {
+                refs.add(self);
+            }
+            return refs;
+        }
     }
 }

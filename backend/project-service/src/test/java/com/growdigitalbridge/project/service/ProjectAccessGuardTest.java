@@ -106,23 +106,99 @@ class ProjectAccessGuardTest {
 
     @Test
     void canFullyManageTaskDeniesSelfOnlyAuthority() {
-        // task.manage.self alone never qualifies for "full" task management - canFullyManageTask
-        // short-circuits on the missing task.manage.team authority without resolving self at all.
+        // task.manage.self alone gives access to the caller's own task, but never "full" management.
         UUID self = UUID.randomUUID();
-        var auth = authenticationFor("subject", "task.manage.self");
+        UUID projectId = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(self));
+        member(projectId, self, MembershipStatus.ACTIVE);
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.self"));
 
-        assertThat(guard().canFullyManageTask(auth, self)).isFalse();
+        assertThat(guard().canAccessTask(scope, projectId, self)).isTrue();
+        assertThat(guard().canFullyManageTask(scope, projectId, self)).isFalse();
+        assertThat(guard().canAccessTask(scope, projectId, null)).isFalse();
     }
 
     @Test
     void canFullyManageTaskGrantsTeamAuthorityWithinScope() {
         UUID manager = UUID.randomUUID();
         UUID report = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
         when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(manager));
         when(organizationClient.resolveTeamScope(manager)).thenReturn(Set.of(report));
-        var auth = authenticationFor("subject", "task.manage.team");
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.team"));
 
-        assertThat(guard().canFullyManageTask(auth, report)).isTrue();
-        assertThat(guard().canFullyManageTask(auth, UUID.randomUUID())).isFalse();
+        assertThat(guard().canFullyManageTask(scope, projectId, report)).isTrue();
+        assertThat(guard().canFullyManageTask(scope, projectId, UUID.randomUUID())).isFalse();
+    }
+
+    /** Stubs one membership status; any status not stubbed is reported as absent. */
+    private void member(UUID projectId, UUID employee, MembershipStatus status) {
+        org.mockito.Mockito.lenient()
+                .when(membershipRepository.existsByProjectIdAndEmployeeRefAndStatus(projectId, employee, status))
+                .thenReturn(true);
+    }
+
+    @Test
+    void aMemberTeamLeadManagesOwnReportsAndUnassignedTasks() {
+        UUID lead = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(lead));
+        when(organizationClient.resolveTeamScope(lead)).thenReturn(Set.of(report));
+        member(projectId, lead, MembershipStatus.ACTIVE);
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.team"));
+
+        assertThat(guard().canFullyManageTask(scope, projectId, lead)).isTrue();
+        assertThat(guard().canFullyManageTask(scope, projectId, report)).isTrue();
+        assertThat(guard().canFullyManageTask(scope, projectId, null)).isTrue();
+        assertThat(guard().canAccessTask(scope, projectId, UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void aRemovedTeamLeadCannotReachAnyTaskOfThatProject() {
+        UUID lead = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(lead));
+        when(organizationClient.resolveTeamScope(lead)).thenReturn(Set.of(report));
+        member(projectId, lead, MembershipStatus.REMOVED);
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.team", "task.manage.self"));
+
+        assertThat(guard().canAccessTask(scope, projectId, report)).isFalse();
+        assertThat(guard().canAccessTask(scope, projectId, lead)).isFalse();
+        assertThat(guard().canAccessTask(scope, projectId, null)).isFalse();
+        // Another project, where there is no membership row, keeps reporting-line access.
+        assertThat(guard().canAccessTask(scope, UUID.randomUUID(), report)).isTrue();
+    }
+
+    @Test
+    void aLeadWhoNeverJoinedReachesOnlyReportsTasks() {
+        UUID lead = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(lead));
+        when(organizationClient.resolveTeamScope(lead)).thenReturn(Set.of(report));
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.team"));
+
+        assertThat(guard().canAccessTask(scope, projectId, report)).isTrue();
+        assertThat(guard().canAccessTask(scope, projectId, lead)).isFalse();
+        assertThat(guard().canAccessTask(scope, projectId, null)).isFalse();
+    }
+
+    @Test
+    void assignmentIsLimitedToSelfAndReportsWithoutProjectManage() {
+        UUID lead = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(lead));
+        // A scope that wrongly includes the manager must not widen anything.
+        when(organizationClient.resolveTeamScope(lead)).thenReturn(Set.of(report, lead));
+        var scope = guard().resolveTaskScope(authenticationFor("subject", "task.manage.team"));
+
+        assertThat(scope.reportRefs()).containsExactly(report);
+        assertThat(guard().mayAssignTo(scope, lead)).isTrue();
+        assertThat(guard().mayAssignTo(scope, report)).isTrue();
+        assertThat(guard().mayAssignTo(scope, UUID.randomUUID())).isFalse();
+        assertThat(guard().mayAssignTo(guard().resolveTaskScope(authenticationFor("subject", "project.manage")),
+                UUID.randomUUID())).isTrue();
     }
 }

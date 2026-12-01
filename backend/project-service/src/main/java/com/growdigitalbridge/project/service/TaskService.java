@@ -2,6 +2,8 @@ package com.growdigitalbridge.project.service;
 
 import com.growdigitalbridge.project.api.dto.PageResponse;
 import com.growdigitalbridge.project.api.dto.TaskDtos;
+import com.growdigitalbridge.project.domain.Project;
+import com.growdigitalbridge.project.domain.ProjectStatus;
 import com.growdigitalbridge.project.domain.Task;
 import com.growdigitalbridge.project.domain.TaskPriority;
 import com.growdigitalbridge.project.domain.TaskStatus;
@@ -25,9 +27,15 @@ import org.springframework.transaction.annotation.Transactional;
  * self/team; ... validate membership and state": nested project listing additionally
  * requires the caller to be a project member (unless they hold project.manage), and any
  * assignee supplied on create/update must itself be an active member of the task's project.
+ * Which tasks a caller may see or change is decided by {@link ProjectAccessGuard}; without
+ * project.manage they may assign only to themself or a report. An inactive project accepts no
+ * new tasks and no reassignment; status and priority of existing tasks may still change.
  */
 @Service
 public class TaskService {
+
+    /** Stands in for an empty report list, which a query's {@code in} clause cannot take. */
+    private static final Set<UUID> NO_REPORTS = Set.of(new UUID(0L, 0L));
 
     private final TaskRepository repository;
     private final ProjectRepository projectRepository;
@@ -45,16 +53,19 @@ public class TaskService {
     @Transactional
     public TaskDtos.Response create(Authentication authentication, UUID projectId, TaskDtos.CreateRequest request,
                                      String actor, UUID correlationId) {
-        requireProject(projectId);
-        if (!accessGuard.canManageProjects(authentication)) {
-            UUID self = accessGuard.resolveSelf(authentication)
-                    .orElseThrow(() -> new ResourceNotFoundException("No employee profile is linked to this identity."));
-            if (!accessGuard.isActiveMember(projectId, self)) {
+        Project project = requireProject(projectId);
+        ProjectAccessGuard.TaskScope scope = accessGuard.resolveTaskScope(authentication);
+        if (!scope.unrestricted()) {
+            if (!scope.allowed()) {
+                throw new ResourceNotFoundException("No employee profile is linked to this identity.");
+            }
+            if (!accessGuard.isActiveMember(projectId, scope.self())) {
                 throw new ResourceNotFoundException("Project " + projectId + " was not found.");
             }
         }
-        if (request.assigneeRef() != null && !accessGuard.isActiveMember(projectId, request.assigneeRef())) {
-            throw new InvalidRequestException("Assignee " + request.assigneeRef() + " is not an active member of this project.");
+        requireActive(project, "Tasks cannot be created in an inactive project.");
+        if (request.assigneeRef() != null) {
+            requireValidAssignee(scope, projectId, request.assigneeRef());
         }
 
         Instant now = Instant.now();
@@ -87,11 +98,7 @@ public class TaskService {
         if (!scope.allowed()) {
             throw new AccessDeniedException("Listing tasks requires self or team task authority.");
         }
-        if (scope.assigneeRefs().isEmpty() || (assigneeId != null && !scope.assigneeRefs().contains(assigneeId))) {
-            return PageResponse.empty(pageable.getPageNumber(), pageable.getPageSize());
-        }
-        Set<UUID> effective = assigneeId != null ? Set.of(assigneeId) : scope.assigneeRefs();
-        return PageResponse.of(repository.searchInProjectWithinScope(projectId, effective, status, priority, pageable).map(this::toResponse));
+        return listVisible(scope, projectId, status, priority, assigneeId, pageable);
     }
 
     @Transactional(readOnly = true)
@@ -114,21 +121,26 @@ public class TaskService {
                     : repository.searchWithinScope(Set.of(assigneeId), status, priority, pageable);
             return PageResponse.of(page.map(this::toResponse));
         }
-        if (scope.assigneeRefs().isEmpty() || (assigneeId != null && !scope.assigneeRefs().contains(assigneeId))) {
-            return PageResponse.empty(pageable.getPageNumber(), pageable.getPageSize());
-        }
-        Set<UUID> effective = assigneeId != null ? Set.of(assigneeId) : scope.assigneeRefs();
-        return PageResponse.of(repository.searchWithinScope(effective, status, priority, pageable).map(this::toResponse));
+        return listVisible(scope, null, status, priority, assigneeId, pageable);
+    }
+
+    /** A null {@code projectId} lists across projects; a null {@code assigneeId} applies no assignee filter. */
+    private PageResponse<TaskDtos.Response> listVisible(ProjectAccessGuard.TaskScope scope, UUID projectId, TaskStatus status,
+                                                          TaskPriority priority, UUID assigneeId, Pageable pageable) {
+        Set<UUID> reports = scope.reportRefs().isEmpty() ? NO_REPORTS : scope.reportRefs();
+        return PageResponse.of(repository.searchVisible(scope.self(), reports, scope.leadsTeam(), projectId, assigneeId,
+                status, priority, pageable).map(this::toResponse));
     }
 
     @Transactional
     public TaskDtos.Response update(Authentication authentication, UUID id, TaskDtos.UpdateRequest request, String actor, UUID correlationId) {
         Task task = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Task " + id + " was not found."));
-        if (!accessGuard.canAccessTask(authentication, task.getAssigneeRef())) {
+        ProjectAccessGuard.TaskScope scope = accessGuard.resolveTaskScope(authentication);
+        if (!accessGuard.canAccessTask(scope, task.getProjectId(), task.getAssigneeRef())) {
             throw new ResourceNotFoundException("Task " + id + " was not found.");
         }
-        boolean fullAccess = accessGuard.canFullyManageTask(authentication, task.getAssigneeRef());
+        boolean fullAccess = accessGuard.canFullyManageTask(scope, task.getProjectId(), task.getAssigneeRef());
         if (!fullAccess && (request.assigneeRef() != null || request.title() != null
                 || request.description() != null || request.dueDate() != null)) {
             throw new AccessDeniedException("Self-scoped task updates may only change status or priority.");
@@ -137,9 +149,8 @@ public class TaskService {
         Instant now = Instant.now();
         boolean reassigned = false;
         if (fullAccess && request.assigneeRef() != null && !request.assigneeRef().equals(task.getAssigneeRef())) {
-            if (!accessGuard.isActiveMember(task.getProjectId(), request.assigneeRef())) {
-                throw new InvalidRequestException("Assignee " + request.assigneeRef() + " is not an active member of this project.");
-            }
+            requireActive(requireProject(task.getProjectId()), "Tasks cannot be reassigned in an inactive project.");
+            requireValidAssignee(scope, task.getProjectId(), request.assigneeRef());
             task.reassign(request.assigneeRef(), actor, now);
             reassigned = true;
         }
@@ -171,9 +182,24 @@ public class TaskService {
         return toResponse(task);
     }
 
-    private void requireProject(UUID projectId) {
-        if (!projectRepository.existsById(projectId)) {
-            throw new ResourceNotFoundException("Project " + projectId + " was not found.");
+    private Project requireProject(UUID projectId) {
+        return projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project " + projectId + " was not found."));
+    }
+
+    private static void requireActive(Project project, String message) {
+        if (project.getStatus() != ProjectStatus.ACTIVE) {
+            throw new InvalidRequestException(message);
+        }
+    }
+
+    private void requireValidAssignee(ProjectAccessGuard.TaskScope scope, UUID projectId, UUID assigneeRef) {
+        if (!accessGuard.mayAssignTo(scope, assigneeRef)) {
+            throw new InvalidRequestException(
+                    "Without project management authority a task may be assigned only to yourself or someone who reports to you.");
+        }
+        if (!accessGuard.isActiveMember(projectId, assigneeRef)) {
+            throw new InvalidRequestException("Assignee " + assigneeRef + " is not an active member of this project.");
         }
     }
 

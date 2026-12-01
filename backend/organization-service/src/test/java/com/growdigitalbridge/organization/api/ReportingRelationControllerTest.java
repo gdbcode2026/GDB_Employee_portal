@@ -57,6 +57,39 @@ class ReportingRelationControllerTest {
                 .andExpect(jsonPath("$.employeeRefs[0]").value(report.toString()));
     }
 
+    /**
+     * Least-privilege coverage: Manager is granted {@code organization.scope.read}, never
+     * {@code organization.read}/{@code manage} (docs/security/RBAC.md). This narrow capability
+     * must grant exactly this one endpoint and nothing else under {@code /api/v1/organization/**}.
+     */
+    @Test
+    void scopeEndpointAcceptsTheNarrowOrganizationScopeReadAuthority() throws Exception {
+        UUID manager = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        when(service.resolveScope(manager)).thenReturn(new ReportingRelationDtos.ScopeResponse(manager, List.of(report)));
+
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/scope/" + manager)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.employeeRefs[0]").value(report.toString()));
+    }
+
+    @Test
+    void scopeEndpointDeniesCallerWithoutScopeReadOrOrganizationAuthority() throws Exception {
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/scope/" + UUID.randomUUID())
+                        .with(jwt().authorities(new SimpleGrantedAuthority("employee.read.self"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void organizationScopeReadAloneDoesNotGrantReportingRelationListAccess() throws Exception {
+        // Containment check: the narrow authority must not fall through to the plain
+        // organization.read-gated list endpoint on the same controller.
+        mockMvc.perform(get("/api/v1/organization/reporting-relations")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(status().isForbidden());
+    }
+
     @Test
     void deniesCreateWithoutManageAuthority() throws Exception {
         var request = new ReportingRelationDtos.CreateRequest(UUID.randomUUID(), UUID.randomUUID(), LocalDate.now());

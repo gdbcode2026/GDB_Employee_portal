@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -42,12 +43,21 @@ public class ProjectService {
     public ProjectDtos.Response create(Authentication authentication, ProjectDtos.CreateRequest request, String actor, UUID correlationId) {
         UUID ownerRef = accessGuard.resolveSelf(authentication)
                 .orElseThrow(() -> new ResourceNotFoundException("No employee profile is linked to this identity."));
-        if (repository.existsByCode(request.code())) {
-            throw new ConflictException("Project code '" + request.code() + "' already exists.");
+        if (repository.existsByNormalizedCode(request.code())) {
+            throw duplicateCode(request.code());
         }
         Instant now = Instant.now();
         Project project = new Project(UUID.randomUUID(), request.code(), request.name(), ownerRef, actor, now);
-        repository.save(project);
+        try {
+            // Flushed here so that a competing creation, which the check above cannot see, is
+            // reported with the same message once the unique index rejects it.
+            repository.saveAndFlush(project);
+        } catch (DataIntegrityViolationException e) {
+            if (String.valueOf(e.getMostSpecificCause().getMessage()).contains("uq_projects_code")) {
+                throw duplicateCode(request.code());
+            }
+            throw e;
+        }
 
         // The creator is automatically an active LEAD member, so project-read visibility
         // (which is membership-scoped) never excludes the person who just created it.
@@ -81,10 +91,15 @@ public class ProjectService {
         if (!scope.unrestricted() && scope.allowedProjectIds().isEmpty()) {
             return PageResponse.empty(pageable.getPageNumber(), pageable.getPageSize());
         }
+        String text = ProjectRepository.literalSearchText(query);
         Page<Project> page = scope.unrestricted()
-                ? repository.searchAll(status, query, pageable)
-                : repository.searchWithinScope(scope.allowedProjectIds(), status, query, pageable);
+                ? repository.searchAll(status, text, pageable)
+                : repository.searchWithinScope(scope.allowedProjectIds(), status, text, pageable);
         return PageResponse.of(page.map(this::toResponse));
+    }
+
+    private static ConflictException duplicateCode(String code) {
+        return new ConflictException("Project code '" + code + "' already exists.");
     }
 
     @Transactional

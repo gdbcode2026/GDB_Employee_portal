@@ -34,9 +34,18 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
  *
  * Authorization uses the {@code organization.read}/{@code organization.manage} capabilities
  * from the platform RBAC catalogue; no self/team/all split applies to this service's own
- * structural data. Team-scope resolution for other domains is exposed as a read endpoint
- * ({@code /reporting-relations/scope/{managerEmployeeRef}}) computed from server-side
- * reporting data - callers never supply a team identifier to gain access.
+ * structural data (departments, teams, the chart, and the full reporting-relations list all
+ * require one of those two). Team-scope resolution for other domains is exposed as a separate,
+ * narrower read endpoint ({@code GET /reporting-relations/scope/{managerEmployeeRef}}),
+ * computed from server-side reporting data - callers never supply a team identifier to gain
+ * access. That one endpoint also accepts {@code organization.scope.read}: a least-privilege
+ * capability (docs/security/RBAC.md) granted to Manager so the on-behalf-of team-scope relay
+ * (e.g. {@code OrganizationClient.resolveTeamScope} in Employee/Leave/Attendance services) can
+ * succeed without granting Manager {@code organization.read}, which would additionally expose
+ * every department/team/chart/reporting-relation in the organization - management data Manager
+ * has no documented grant for. The matcher for this endpoint is registered ahead of the general
+ * {@code GET /api/v1/organization/**} rule so the narrower authority is actually consulted
+ * (Spring Security evaluates matchers in registration order, first match wins).
  */
 @Configuration
 public class SecurityConfig {
@@ -58,6 +67,8 @@ public class SecurityConfig {
                 .exceptionHandling(handling -> handling.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/organization/reporting-relations/scope/*")
+                        .hasAnyAuthority("organization.scope.read", "organization.read", "organization.manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/organization/**").hasAuthority("organization.read")
                         .requestMatchers("/api/v1/organization/**").hasAuthority("organization.manage")
                         .anyRequest().denyAll())

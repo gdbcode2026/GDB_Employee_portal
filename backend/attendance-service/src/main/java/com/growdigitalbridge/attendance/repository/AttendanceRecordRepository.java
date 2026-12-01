@@ -16,11 +16,19 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     Optional<AttendanceRecord> findByEmployeeRefAndWorkDate(UUID employeeRef, LocalDate workDate);
 
+    /*
+     * The optional {@code from}/{@code to} bounds (both inclusive) are written as
+     * {@code coalesce(:param, <sentinel date>)}, the same pattern as Expense Service's
+     * {@code ExpenseClaimRepository}. The former {@code (:from is null or ...)} form left
+     * PostgreSQL unable to determine a type for the standalone parameter, so any request that
+     * supplied a date failed with "could not determine data type of parameter". An omitted bound
+     * still filters nothing: {@code work_date} is NOT NULL and always lies within the sentinels.
+     */
     @Query("""
             select a from AttendanceRecord a
             where a.employeeRef = :employeeRef
-              and (:from is null or a.workDate >= :from)
-              and (:to is null or a.workDate <= :to)
+              and a.workDate >= coalesce(:from, cast('0001-01-01' as date))
+              and a.workDate <= coalesce(:to, cast('9999-12-31' as date))
               and (:status is null or a.status = :status)
             """)
     Page<AttendanceRecord> searchForEmployee(@Param("employeeRef") UUID employeeRef, @Param("from") LocalDate from,
@@ -29,8 +37,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
     @Query("""
             select a from AttendanceRecord a
             where a.employeeRef in :allowedIds
-              and (:from is null or a.workDate >= :from)
-              and (:to is null or a.workDate <= :to)
+              and a.workDate >= coalesce(:from, cast('0001-01-01' as date))
+              and a.workDate <= coalesce(:to, cast('9999-12-31' as date))
               and (:status is null or a.status = :status)
             """)
     Page<AttendanceRecord> searchWithinScope(@Param("allowedIds") Collection<UUID> allowedIds, @Param("from") LocalDate from,
@@ -38,8 +46,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     @Query("""
             select a from AttendanceRecord a
-            where (:from is null or a.workDate >= :from)
-              and (:to is null or a.workDate <= :to)
+            where a.workDate >= coalesce(:from, cast('0001-01-01' as date))
+              and a.workDate <= coalesce(:to, cast('9999-12-31' as date))
               and (:status is null or a.status = :status)
             """)
     Page<AttendanceRecord> searchAll(@Param("from") LocalDate from, @Param("to") LocalDate to,

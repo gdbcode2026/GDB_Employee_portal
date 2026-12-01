@@ -9,6 +9,7 @@ import com.growdigitalbridge.project.security.CurrentCorrelation;
 import com.growdigitalbridge.project.service.TaskService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -22,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class TaskController {
+
+    private static final Set<String> SORTABLE = Set.of("id", "projectId", "assigneeRef", "title", "description",
+            "status", "priority", "dueDate", "createdAt", "updatedAt");
 
     private final TaskService service;
 
@@ -37,7 +41,8 @@ class TaskController {
                                                    @RequestParam(defaultValue = "0") int page,
                                                    @RequestParam(defaultValue = "20") int size,
                                                    @RequestParam(required = false) String sort) {
-        return service.listInProject(authentication, projectId, status, priority, assigneeId, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.listInProject(authentication, projectId, status, priority, assigneeId,
+                PagingSupport.of(page, size, sort, "createdAt", SORTABLE));
     }
 
     @PostMapping("/api/v1/projects/{projectId}/tasks")
@@ -54,7 +59,7 @@ class TaskController {
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "20") int size,
                                         @RequestParam(required = false) String sort) {
-        return service.listSelf(authentication, status, priority, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.listSelf(authentication, status, priority, PagingSupport.of(page, size, sort, "createdAt", SORTABLE));
     }
 
     @GetMapping("/api/v1/tasks")
@@ -65,7 +70,8 @@ class TaskController {
                                           @RequestParam(defaultValue = "0") int page,
                                           @RequestParam(defaultValue = "20") int size,
                                           @RequestParam(required = false) String sort) {
-        return service.list(authentication, status, priority, assigneeId, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.list(authentication, status, priority, assigneeId,
+                PagingSupport.of(page, size, sort, "createdAt", SORTABLE));
     }
 
     @PatchMapping("/api/v1/tasks/{id}")

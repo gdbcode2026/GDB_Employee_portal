@@ -69,6 +69,11 @@
           "clientRole": true
         },
         {
+          "name": "organization.scope.read",
+          "description": "GDB permission capability (docs/security/RBAC.md permission catalogue): narrow team-scope resolution only, not organization.read/manage",
+          "clientRole": true
+        },
+        {
           "name": "attendance.read.self",
           "description": "GDB permission capability (docs/security/RBAC.md permission catalogue)",
           "clientRole": true
@@ -597,7 +602,8 @@
           "performance.review.submit.team",
           "document.read.team",
           "workflow.read.team",
-          "report.read.team"
+          "report.read.team",
+          "organization.scope.read"
         ]
       }
     },

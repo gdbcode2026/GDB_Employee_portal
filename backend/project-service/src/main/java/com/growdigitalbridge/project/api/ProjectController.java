@@ -8,6 +8,7 @@ import com.growdigitalbridge.project.security.CurrentCorrelation;
 import com.growdigitalbridge.project.service.ProjectService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/projects")
 class ProjectController {
 
+    private static final Set<String> SORTABLE = Set.of("id", "code", "name", "ownerRef", "status", "createdAt", "updatedAt");
+
     private final ProjectService service;
 
     ProjectController(ProjectService service) {
@@ -37,7 +40,7 @@ class ProjectController {
                                              @RequestParam(defaultValue = "0") int page,
                                              @RequestParam(defaultValue = "20") int size,
                                              @RequestParam(required = false) String sort) {
-        return service.list(authentication, status, query, PagingSupport.of(page, size, sort, "name"));
+        return service.list(authentication, status, query, PagingSupport.of(page, size, sort, "name", SORTABLE));
     }
 
     @PostMapping

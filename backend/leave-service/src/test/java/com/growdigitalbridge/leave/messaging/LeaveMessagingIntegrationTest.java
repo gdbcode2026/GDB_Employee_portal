@@ -51,6 +51,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class LeaveMessagingIntegrationTest {
 
+    /**
+     * Balance year and leave date are derived from the same constant (the year after the one the
+     * test runs in), so the test does not depend on today's date, including the December/January
+     * boundary. Same approach as LeaveIntegrationTest.
+     */
+    private static final int LEAVE_YEAR = Year.now().getValue() + 1;
+
     @Container
     @ServiceConnection
     static PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -92,14 +99,14 @@ class LeaveMessagingIntegrationTest {
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new LeaveBalanceDtos.AllocateRequest(employeeId, leaveTypeId, Year.now().getValue(), new BigDecimal("10")))))
+                                new LeaveBalanceDtos.AllocateRequest(employeeId, leaveTypeId, LEAVE_YEAR, new BigDecimal("10")))))
                 .andExpect(status().isCreated());
 
         Queue testQueue = new Queue("test.leave.requested.v1", false, false, true);
         amqpAdmin.declareQueue(testQueue);
         amqpAdmin.declareBinding(BindingBuilder.bind(testQueue).to(domainEventsExchange).with("leave.requested.v1"));
 
-        LocalDate start = LocalDate.now().plusDays(5);
+        LocalDate start = LocalDate.of(LEAVE_YEAR, 3, 1).plusDays(5);
         MvcResult created = mockMvc.perform(post("/api/v1/leave/requests")
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.create.self")))
                         .contentType(MediaType.APPLICATION_JSON)

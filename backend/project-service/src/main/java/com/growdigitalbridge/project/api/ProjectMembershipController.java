@@ -9,6 +9,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,8 +29,8 @@ class ProjectMembershipController {
     }
 
     @GetMapping
-    List<ProjectMembershipDtos.Response> list(@PathVariable UUID projectId) {
-        return service.list(projectId);
+    List<ProjectMembershipDtos.Response> list(@PathVariable UUID projectId, Authentication authentication) {
+        return service.list(authentication, projectId);
     }
 
     @PostMapping
