@@ -49,13 +49,28 @@ public class PerformanceAccessGuard {
             if (self.isEmpty()) {
                 return ReadScope.denied();
             }
-            return ReadScope.restrictedTo(organizationClient.resolveTeamScope(self.get()));
+            return ReadScope.restrictedTo(withSelfIfPermitted(authentication, organizationClient.resolveTeamScope(self.get()), self.get()));
         }
         if (hasAuthority(authentication, "performance.read.self")) {
             Optional<UUID> self = resolveSelf(authentication);
             return self.map(id -> ReadScope.restrictedTo(Set.of(id))).orElseGet(ReadScope::denied);
         }
         return ReadScope.denied();
+    }
+
+    /**
+     * Organization's team scope lists only the caller's reports, never the caller. A manager holds both
+     * {@code performance.read.team} and {@code performance.read.self} (RBAC.md: a manager has the employee
+     * permissions plus the team ones), so their own records must stay visible alongside their reports'.
+     * A caller holding only the team authority keeps a team-only view.
+     */
+    private Set<UUID> withSelfIfPermitted(Authentication authentication, Set<UUID> team, UUID self) {
+        if (!hasAuthority(authentication, "performance.read.self")) {
+            return team;
+        }
+        Set<UUID> combined = new java.util.HashSet<>(team);
+        combined.add(self);
+        return Set.copyOf(combined);
     }
 
     /**
@@ -72,7 +87,9 @@ public class PerformanceAccessGuard {
             if (self.isEmpty()) {
                 return ReviewReadScope.denied();
             }
-            return ReviewReadScope.team(organizationClient.resolveTeamScope(self.get()));
+            // A caller who also holds read.self additionally sees reviews about them or assigned to them (e.g. their own self-review).
+            UUID involvedSelf = hasAuthority(authentication, "performance.read.self") ? self.get() : null;
+            return ReviewReadScope.team(organizationClient.resolveTeamScope(self.get()), involvedSelf);
         }
         if (hasAuthority(authentication, "performance.read.self")) {
             Optional<UUID> self = resolveSelf(authentication);
@@ -110,7 +127,8 @@ public class PerformanceAccessGuard {
 
     public record ReviewReadScope(ReviewReadLevel level, UUID self, Set<UUID> teamIds) {
         public static ReviewReadScope all() { return new ReviewReadScope(ReviewReadLevel.ALL, null, Set.of()); }
-        public static ReviewReadScope team(Set<UUID> teamIds) { return new ReviewReadScope(ReviewReadLevel.TEAM, null, teamIds); }
+        /** {@code involvedSelf} is the caller's own reference when they may also see their own reviews, else null. */
+        public static ReviewReadScope team(Set<UUID> teamIds, UUID involvedSelf) { return new ReviewReadScope(ReviewReadLevel.TEAM, involvedSelf, teamIds); }
         public static ReviewReadScope self(UUID self) { return new ReviewReadScope(ReviewReadLevel.SELF, self, Set.of()); }
         public static ReviewReadScope denied() { return new ReviewReadScope(ReviewReadLevel.DENIED, null, Set.of()); }
         public boolean allowed() { return level != ReviewReadLevel.DENIED; }

@@ -2,6 +2,7 @@ package com.growdigitalbridge.performance.api.dto;
 
 import com.growdigitalbridge.performance.domain.GoalStatus;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
@@ -15,9 +16,9 @@ public final class GoalDtos {
             @Size(max = 2000) String description,
             @Size(max = 500) String target) { }
 
-    /** Partial update: any field left null is unchanged. */
+    /** Partial update: any field left null is unchanged, but a supplied title must not be blank. */
     public record UpdateRequest(
-            @Size(max = 200) String title,
+            @Pattern(regexp = "(?s).*\\S.*", message = "must not be blank") @Size(max = 200) String title,
             @Size(max = 2000) String description,
             @Size(max = 500) String target,
             GoalStatus status) { }

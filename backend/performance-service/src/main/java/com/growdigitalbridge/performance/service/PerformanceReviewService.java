@@ -32,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PerformanceReviewService {
 
+    /** Stands in for an empty team, which a query's {@code in} clause cannot take. */
+    private static final java.util.Set<UUID> NO_TEAM = java.util.Set.of(new UUID(0L, 0L));
+
     private final PerformanceReviewRepository repository;
     private final ReviewCycleRepository cycleRepository;
     private final PerformanceAccessGuard accessGuard;
@@ -91,7 +94,9 @@ public class PerformanceReviewService {
         }
         Page<PerformanceReview> page = switch (scope.level()) {
             case ALL -> repository.searchAll(cycleId, pageable);
-            case TEAM -> scope.teamIds().isEmpty() ? Page.empty(pageable) : repository.searchWithinScope(scope.teamIds(), cycleId, pageable);
+            case TEAM -> scope.self() != null
+                    ? repository.searchWithinScopeOrInvolving(scope.teamIds().isEmpty() ? NO_TEAM : scope.teamIds(), scope.self(), cycleId, pageable)
+                    : scope.teamIds().isEmpty() ? Page.empty(pageable) : repository.searchWithinScope(scope.teamIds(), cycleId, pageable);
             case SELF -> repository.searchForSelf(scope.self(), cycleId, pageable);
             case DENIED -> Page.empty(pageable);
         };

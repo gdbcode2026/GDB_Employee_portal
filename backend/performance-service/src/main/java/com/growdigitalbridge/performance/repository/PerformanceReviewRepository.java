@@ -29,6 +29,15 @@ public interface PerformanceReviewRepository extends JpaRepository<PerformanceRe
     Page<PerformanceReview> searchWithinScope(@Param("employeeRefs") Collection<UUID> employeeRefs,
                                                @Param("cycleId") UUID cycleId, Pageable pageable);
 
+    /** Team scope plus the caller's own involvement: reviews about the caller or assigned to the caller. */
+    @Query("""
+            select r from PerformanceReview r
+            where (r.employeeRef in :employeeRefs or r.employeeRef = :self or r.reviewerRef = :self)
+              and (:cycleId is null or r.cycleId = :cycleId)
+            """)
+    Page<PerformanceReview> searchWithinScopeOrInvolving(@Param("employeeRefs") Collection<UUID> employeeRefs, @Param("self") UUID self,
+                                                          @Param("cycleId") UUID cycleId, Pageable pageable);
+
     @Query("select r from PerformanceReview r where (:cycleId is null or r.cycleId = :cycleId)")
     Page<PerformanceReview> searchAll(@Param("cycleId") UUID cycleId, Pageable pageable);
 }

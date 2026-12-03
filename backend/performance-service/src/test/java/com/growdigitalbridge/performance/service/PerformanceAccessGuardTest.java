@@ -106,6 +106,64 @@ class PerformanceAccessGuardTest {
     }
 
     @Test
+    void goalReadScopeForManagerHoldingSelfAndTeamIncludesOwnIdAndReports() {
+        UUID manager = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(manager));
+        when(organizationClient.resolveTeamScope(manager)).thenReturn(Set.of(report));
+        var auth = authenticationFor("manager-subject", "performance.read.team", "performance.read.self");
+
+        var scope = guard().resolveGoalReadScope(auth);
+
+        assertThat(scope.unrestricted()).isFalse();
+        assertThat(scope.employeeRefs()).containsExactlyInAnyOrder(manager, report);
+    }
+
+    @Test
+    void goalReadScopeForManagerWithNoReportsStillContainsOwnId() {
+        UUID manager = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(manager));
+        when(organizationClient.resolveTeamScope(manager)).thenReturn(Set.of());
+        var auth = authenticationFor("manager-subject", "performance.read.team", "performance.read.self");
+
+        assertThat(guard().resolveGoalReadScope(auth).employeeRefs()).containsExactly(manager);
+    }
+
+    @Test
+    void reviewReadScopeTeamLevelCarriesSelfOnlyWhenReadSelfIsAlsoHeld() {
+        UUID manager = UUID.randomUUID();
+        UUID report = UUID.randomUUID();
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(manager));
+        when(organizationClient.resolveTeamScope(manager)).thenReturn(Set.of(report));
+
+        var withSelf = guard().resolveReviewReadScope(authenticationFor("s", "performance.read.team", "performance.read.self"));
+        assertThat(withSelf.level()).isEqualTo(PerformanceAccessGuard.ReviewReadLevel.TEAM);
+        assertThat(withSelf.self()).isEqualTo(manager);
+        assertThat(withSelf.teamIds()).containsExactly(report);
+
+        var teamOnly = guard().resolveReviewReadScope(authenticationFor("s", "performance.read.team"));
+        assertThat(teamOnly.level()).isEqualTo(PerformanceAccessGuard.ReviewReadLevel.TEAM);
+        assertThat(teamOnly.self()).isNull();
+    }
+
+    @Test
+    void readScopesAreDeniedWhenTheCallerHasNoEmployeeProfile() {
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.empty());
+
+        assertThat(guard().resolveGoalReadScope(authenticationFor("s", "performance.read.team", "performance.read.self")).allowed()).isFalse();
+        assertThat(guard().resolveReviewReadScope(authenticationFor("s", "performance.read.team")).allowed()).isFalse();
+        assertThat(guard().resolveReviewReadScope(authenticationFor("s", "performance.read.self")).allowed()).isFalse();
+    }
+
+    @Test
+    void readAllWinsOverNarrowerAuthorities() {
+        var auth = authenticationFor("s", "performance.read.all", "performance.read.team", "performance.read.self");
+
+        assertThat(guard().resolveGoalReadScope(auth).unrestricted()).isTrue();
+        assertThat(guard().resolveReviewReadScope(auth).level()).isEqualTo(PerformanceAccessGuard.ReviewReadLevel.ALL);
+    }
+
+    @Test
     void canManageAllBypassesEverything() {
         var auth = authenticationFor("subject", "performance.manage");
 

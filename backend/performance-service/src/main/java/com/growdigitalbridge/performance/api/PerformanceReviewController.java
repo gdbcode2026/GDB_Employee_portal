@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/performance/reviews")
 class PerformanceReviewController {
 
+    private static final java.util.Set<String> SORTABLE = java.util.Set.of("createdAt", "updatedAt", "status", "submittedAt");
+
     private final PerformanceReviewService service;
 
     PerformanceReviewController(PerformanceReviewService service) {
@@ -34,7 +36,7 @@ class PerformanceReviewController {
                                                         @RequestParam(defaultValue = "0") int page,
                                                         @RequestParam(defaultValue = "20") int size,
                                                         @RequestParam(required = false) String sort) {
-        return service.list(authentication, cycleId, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.list(authentication, cycleId, PagingSupport.of(page, size, sort, "createdAt", SORTABLE));
     }
 
     @PostMapping
