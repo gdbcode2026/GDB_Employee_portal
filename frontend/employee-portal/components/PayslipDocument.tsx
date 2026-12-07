@@ -1,8 +1,48 @@
+import localFont from "next/font/local";
 import type { PayslipDetail } from "@/lib/api/types";
-import { formatCurrency, formatDate, formatPeriodLabel } from "@/lib/format";
+import { formatCurrency, formatPeriodLabel } from "@/lib/format";
+import {
+  PAYSLIP_COMPANY,
+  componentLabel,
+  orderedLines,
+  payslipDate,
+  payslipGeneratedDate,
+  textOrNotAvailable,
+} from "@/lib/payslip";
 import { PrintButton } from "@/components/PrintButton";
+import logo from "./payslip-assets/gdb-logo.png";
+
+// The same Noto Sans weights the PDF embeds, served from this application (no third-party request).
+const notoSans = localFont({
+  src: [
+    { path: "./payslip-assets/NotoSans-Regular.ttf", weight: "400", style: "normal" },
+    { path: "./payslip-assets/NotoSans-Medium.ttf", weight: "500", style: "normal" },
+    { path: "./payslip-assets/NotoSans-Bold.ttf", weight: "700", style: "normal" },
+  ],
+  display: "swap",
+});
+
+const money = (amount: number) => formatCurrency(amount, "INR");
 
 export function PayslipDocument({ payslip, actions }: { payslip: PayslipDetail; actions?: React.ReactNode }) {
+  const period = formatPeriodLabel(payslip.periodYear, payslip.periodMonth);
+  const earnings = orderedLines(payslip.earnings, "earning");
+  const deductions = orderedLines(payslip.deductions, "deduction");
+  const rows = Array.from({ length: Math.max(earnings.length, deductions.length) }, (_, index) => ({
+    earning: earnings[index],
+    deduction: deductions[index],
+  }));
+
+  const summary: [string, string][] = [
+    ["Employee Name", textOrNotAvailable(payslip.employeeName)],
+    ["Designation", textOrNotAvailable(payslip.designation)],
+    ["Employee ID", textOrNotAvailable(payslip.employeeNumber)],
+    ...(payslip.department?.trim() ? ([["Department", payslip.department]] as [string, string][]) : []),
+    ["Date of Joining", payslipDate(payslip.joiningDate)],
+    ["Pay Period", period],
+    ["Pay Date", payslipDate(payslip.paymentDate)],
+  ];
+
   return (
     <div>
       <div className="payslip-actions">
@@ -10,149 +50,90 @@ export function PayslipDocument({ payslip, actions }: { payslip: PayslipDetail; 
         {actions}
       </div>
 
-      <div className="payslip-sheet">
-        <div className="payslip-header">
-          <div className="payslip-brand">
-            <span className="mark">GDB</span>
+      <div className={`payslip-sheet ${notoSans.className}`}>
+        <header className="payslip-header">
+          <img className="payslip-logo" src={logo.src} width={logo.width} height={logo.height} alt="Grow Digital Bridge" />
+          <div className="payslip-company">
+            <div className="payslip-company-name">{PAYSLIP_COMPANY.name}</div>
+            {PAYSLIP_COMPANY.addressLines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+            <div>GSTIN: {PAYSLIP_COMPANY.gstin}</div>
+          </div>
+          <div className="payslip-period">
+            <span>Payslip For the Month</span>
+            <strong>{period}</strong>
+          </div>
+        </header>
+
+        <div className="payslip-summary">
+          <section>
+            <h3>Employee Summary</h3>
+            <dl className="payslip-fields">
+              {summary.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+          <aside className="payslip-netcard">
+            <div className="payslip-netcard-amount">
+              <strong>{money(payslip.netPay)}</strong>
+              <span>Employee Net Pay</span>
+            </div>
+          </aside>
+        </div>
+
+        <div className="payslip-table-frame">
+          <table className="payslip-table">
+            <thead>
+              <tr>
+                <th scope="col">Earnings</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Deductions</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ earning, deduction }, index) => (
+                <tr key={index}>
+                  <td>{earning && componentLabel(earning.code)}</td>
+                  <td>{earning && money(earning.amount)}</td>
+                  <td>{deduction && componentLabel(deduction.code)}</td>
+                  <td>{deduction && money(deduction.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tbody className="payslip-table-total">
+              <tr>
+                <td>Gross Earnings</td>
+                <td>{money(payslip.grossPay)}</td>
+                <td>Total Deductions</td>
+                <td>{money(payslip.totalDeductions)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="payslip-keep">
+          <div className="payslip-net">
             <div>
-              <div className="name">Grow Digital Bridge</div>
-              <div className="tag">Payslip</div>
+              <strong>TOTAL NET PAYABLE</strong>
+              <span>Gross Earnings - Total Deductions</span>
             </div>
+            <div className="payslip-net-amount">{money(payslip.netPay)}</div>
           </div>
-          <div className="payslip-title">
-            <h2>{formatPeriodLabel(payslip.periodYear, payslip.periodMonth)}</h2>
-            <div className="muted">Generated {formatDate(payslip.generatedAt)}</div>
-          </div>
+          <p className="payslip-words">
+            Amount In Words : <strong>{payslip.amountInWords}</strong>
+          </p>
         </div>
 
-        <dl className="payslip-meta-grid">
-          <div>
-            <dt>Employee name</dt>
-            <dd>{payslip.employeeName ?? "Not available"}</dd>
-          </div>
-          <div>
-            <dt>Employee number</dt>
-            <dd>{payslip.employeeNumber ?? "Not available"}</dd>
-          </div>
-          <div>
-            <dt>Designation</dt>
-            <dd>{payslip.designation ?? "Not available"}</dd>
-          </div>
-          <div>
-            <dt>Department</dt>
-            <dd>{payslip.department ?? "Not available"}</dd>
-          </div>
-          <div>
-            <dt>Payment date</dt>
-            <dd>{formatDate(payslip.paymentDate)}</dd>
-          </div>
-          <div>
-            <dt>Pay period</dt>
-            <dd>
-              {formatDate(payslip.periodStart)} – {formatDate(payslip.periodEnd)}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="payslip-columns">
-          <div>
-            <h4>Earnings</h4>
-            {payslip.earnings.map((item) => (
-              <div className="payslip-line" key={item.code}>
-                <span>{item.code}</span>
-                <span>{formatCurrency(item.amount, "INR")}</span>
-              </div>
-            ))}
-            <div className="payslip-line" style={{ fontWeight: 700, borderTop: "1px solid var(--color-border)", marginTop: "0.4rem", paddingTop: "0.5rem" }}>
-              <span>Gross pay</span>
-              <span>{formatCurrency(payslip.grossPay, "INR")}</span>
-            </div>
-          </div>
-          <div>
-            <h4>Deductions</h4>
-            {payslip.deductions.map((item) => (
-              <div className="payslip-line" key={item.code}>
-                <span>{item.code}</span>
-                <span>{formatCurrency(item.amount, "INR")}</span>
-              </div>
-            ))}
-            <div className="payslip-line" style={{ fontWeight: 700, borderTop: "1px solid var(--color-border)", marginTop: "0.4rem", paddingTop: "0.5rem" }}>
-              <span>Total deductions</span>
-              <span>{formatCurrency(payslip.totalDeductions, "INR")}</span>
-            </div>
-          </div>
-        </div>
-
-        {payslip.employerContributions.length > 0 && (
-          <div>
-            <h4>Employer contributions (for information only)</h4>
-            {payslip.employerContributions.map((item) => (
-              <div className="payslip-line" key={item.code}>
-                <span>{item.code}</span>
-                <span>{formatCurrency(item.amount, "INR")}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="payslip-totals">
-          <div className="item">
-            <dt>Gross pay</dt>
-            <dd>{formatCurrency(payslip.grossPay, "INR")}</dd>
-          </div>
-          <div className="item">
-            <dt>Total deductions</dt>
-            <dd>{formatCurrency(payslip.totalDeductions, "INR")}</dd>
-          </div>
-          <div className="item net">
-            <dt>Net pay</dt>
-            <dd>{formatCurrency(payslip.netPay, "INR")}</dd>
-          </div>
-        </div>
-
-        <p className="payslip-words">{payslip.amountInWords}</p>
-
-        <div className="payslip-columns">
-          <div>
-            <h4>Year to date</h4>
-            {payslip.ytd.available ? (
-              <>
-                <div className="payslip-line">
-                  <span>YTD gross</span>
-                  <span>{formatCurrency(payslip.ytd.grossPay, "INR")}</span>
-                </div>
-                <div className="payslip-line">
-                  <span>YTD deductions</span>
-                  <span>{formatCurrency(payslip.ytd.totalDeductions, "INR")}</span>
-                </div>
-              </>
-            ) : (
-              <p className="muted">Not available.</p>
-            )}
-          </div>
-          <div>
-            <h4>Applicable tax information</h4>
-            {payslip.tax.configured ? (
-              <>
-                <div className="payslip-line">
-                  <span>Tax deducted this period</span>
-                  <span>{formatCurrency(payslip.tax.periodAmount ?? 0, "INR")}</span>
-                </div>
-                <div className="payslip-line">
-                  <span>Tax deducted (YTD)</span>
-                  <span>{payslip.tax.ytdAmount === null ? "Not configured" : formatCurrency(payslip.tax.ytdAmount, "INR")}</span>
-                </div>
-              </>
-            ) : (
-              <p className="muted">Not configured for this employee/period.</p>
-            )}
-          </div>
-        </div>
-
-        <div className="payslip-footer">
-          <span>This is a system-generated payslip and does not require a signature.</span>
-          <span>Grow Digital Bridge &middot; Confidential</span>
-        </div>
+        <footer className="payslip-footer">
+          <p>{PAYSLIP_COMPANY.footerDeclaration}</p>
+          <small>Private and Confidential | Generated: {payslipGeneratedDate(payslip.generatedAt)}</small>
+        </footer>
       </div>
     </div>
   );
