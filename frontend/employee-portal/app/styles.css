@@ -116,17 +116,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   padding: 1.25rem 1.25rem 1rem;
 }
 .app-sidebar-brand .mark {
-  width: 36px;
+  flex: none;
+  width: 52px;
   height: 36px;
+  padding: 0 5px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.16);
+  background: #fff; /* the logo keeps its own colours, which need a light ground on the dark sidebar */
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  font-size: 0.95rem;
-  backdrop-filter: blur(6px);
 }
+.app-sidebar-brand .mark img { display: block; width: 100%; height: auto; }
 .app-sidebar-brand .name {
   font-weight: 700;
   font-size: 0.98rem;
@@ -735,7 +735,7 @@ form button { align-self: flex-start; }
   padding-bottom: 18px;
   border-bottom: 1.6px solid var(--ps-blue);
 }
-.payslip-logo { flex: none; width: 125px; height: auto; margin-top: 4px; }
+.payslip-logo { flex: none; width: 150px; height: auto; margin-top: 4px; }
 .payslip-company { flex: 1; min-width: 0; font-size: 10.7px; color: var(--ps-muted); overflow-wrap: anywhere; }
 .payslip-company-name { max-width: 300px; margin-bottom: 4px; font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--ps-ink); }
 .payslip-period { flex: none; text-align: right; }
@@ -843,7 +843,7 @@ form button { align-self: flex-start; }
 @media screen and (max-width: 48rem) {
   .payslip-sheet { padding: 16px; }
   .payslip-header { flex-wrap: wrap; gap: 12px; }
-  .payslip-logo { width: 96px; }
+  .payslip-logo { width: 116px; }
   .payslip-company { flex-basis: 100%; order: 2; }
   .payslip-period { margin-left: auto; }
   .payslip-company-name { font-size: 17px; }

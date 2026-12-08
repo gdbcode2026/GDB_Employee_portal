@@ -161,7 +161,7 @@ public class PayslipPdfGenerator {
         // ---- header ----
 
         private void companyHeader() throws IOException {
-            float logoWidth = 94f;
+            float logoWidth = 112f;
             float logoHeight = logoWidth * logoImage.getHeight() / logoImage.getWidth();
             content.drawImage(logoImage, LEFT, y(top + 4 + logoHeight), logoWidth, logoHeight);
 

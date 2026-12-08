@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NAV_GROUPS } from "@/lib/nav";
 import { Icon } from "@/components/icons";
+import brandMark from "./brand/gdb-mark.png";
 
 function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -44,7 +45,10 @@ export function AppShell({ children, displayName, jobTitle, unreadNotificationCo
       <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />
       <aside className="app-sidebar" aria-label="Primary navigation">
         <div className="app-sidebar-brand">
-          <span className="mark">GDB</span>
+          <span className="mark">
+            {/* The company symbol; the name beside it is the accessible label. */}
+            <img src={brandMark.src} width={brandMark.width} height={brandMark.height} alt="" />
+          </span>
           <div>
             <div className="name">Grow Digital Bridge</div>
             <div className="sub">Employee Portal</div>
