@@ -223,14 +223,17 @@ class PayslipIntegrationTest {
                 .andExpect(jsonPath("$.amountInWords").value("Sixty Four Thousand Rupees Only"));
 
         when(documentServiceClient.downloadOnBehalfOfCaller(payslip.getDocumentRef()))
-                .thenReturn(new DocumentServiceClient.DownloadResponse(payslip.getDocumentRef(), "payslips/obj-key", "abc123", "application/pdf", 4096L));
+                .thenReturn(new DocumentServiceClient.DownloadResponse(payslip.getDocumentRef(), "payslips/obj-key", "abc123", "application/pdf", 4096L,
+                        "http://storage.test/payslips/obj-key?signature=x", java.time.Instant.parse("2026-04-02T10:20:30Z")));
 
         mockMvc.perform(get("/api/v1/payroll/payslips/" + payslip.getId() + "/download")
                         .with(jwt().authorities(new SimpleGrantedAuthority("payslip.read.self"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.documentId").value(payslip.getDocumentRef().toString()))
                 .andExpect(jsonPath("$.objectKey").value("payslips/obj-key"))
-                .andExpect(jsonPath("$.checksum").value("abc123"));
+                .andExpect(jsonPath("$.checksum").value("abc123"))
+                .andExpect(jsonPath("$.downloadUrl").value("http://storage.test/payslips/obj-key?signature=x"))
+                .andExpect(jsonPath("$.downloadUrlExpiresAt").value("2026-04-02T10:20:30Z"));
     }
 
     @Test

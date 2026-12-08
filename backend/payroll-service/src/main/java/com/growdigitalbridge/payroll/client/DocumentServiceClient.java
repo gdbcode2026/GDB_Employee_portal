@@ -99,5 +99,6 @@ public class DocumentServiceClient {
     public record UploadResponse(UUID id, UUID ownerRef, String classification, String status, Instant createdAt, Instant updatedAt) { }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record DownloadResponse(UUID documentId, String objectKey, String checksum, String mimeType, long sizeBytes) { }
+    public record DownloadResponse(UUID documentId, String objectKey, String checksum, String mimeType, long sizeBytes,
+                                    String downloadUrl, Instant downloadUrlExpiresAt) { }
 }

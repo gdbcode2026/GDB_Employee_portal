@@ -12,7 +12,7 @@ function RemoveContactForm({ contactId, contactName }: { contactId: string; cont
   return (
     <form action={formAction}>
       <input type="hidden" name="contactId" value={contactId} />
-      <button type="submit" disabled={isPending} aria-label={`Remove emergency contact ${contactName}`}>
+      <button type="submit" className="btn btn-danger btn-sm" disabled={isPending} aria-label={`Remove emergency contact ${contactName}`}>
         {isPending ? "Removing…" : "Remove"}
       </button>
       {state.status === "error" && (
@@ -28,19 +28,27 @@ function AddContactForm() {
   const [state, formAction, isPending] = useActionState(addEmergencyContact, initialState);
 
   return (
-    <form action={formAction} className="add-contact-form">
+    <form action={formAction} className="add-contact-form profile-form">
       <h4>Add emergency contact</h4>
-      <label htmlFor="contact-name">Name</label>
-      <input id="contact-name" name="name" type="text" required />
-      <label htmlFor="contact-phone">Phone</label>
-      <input id="contact-phone" name="phone" type="tel" required />
-      <label htmlFor="contact-relationship">Relationship</label>
-      <input id="contact-relationship" name="relationship" type="text" required />
-      <button type="submit" disabled={isPending}>
+      <div className="form-row">
+        <div>
+          <label htmlFor="contact-name">Name</label>
+          <input id="contact-name" name="name" type="text" required />
+        </div>
+        <div>
+          <label htmlFor="contact-phone">Phone</label>
+          <input id="contact-phone" name="phone" type="tel" required />
+        </div>
+        <div>
+          <label htmlFor="contact-relationship">Relationship</label>
+          <input id="contact-relationship" name="relationship" type="text" required />
+        </div>
+      </div>
+      <button type="submit" className="btn btn-primary" disabled={isPending}>
         {isPending ? "Adding…" : "Add contact"}
       </button>
       <p role="status" aria-live="polite">
-        {state.status === "success" && state.message}
+        {state.status === "success" && <span className="field-success">{state.message}</span>}
         {state.status === "error" && <span className="field-error">{state.message}</span>}
       </p>
     </form>
@@ -56,8 +64,10 @@ export function EmergencyContactsPanel({ contacts }: { contacts: EmergencyContac
         <ul className="contact-list">
           {contacts.map((contact) => (
             <li key={contact.id}>
-              <span>
-                {contact.name} ({contact.relationship}) &ndash; {contact.phone}
+              <span className="contact-person">
+                <strong>{contact.name}</strong>
+                <span className="muted">{contact.relationship}</span>
+                <span>{contact.phone}</span>
               </span>
               <RemoveContactForm contactId={contact.id} contactName={contact.name} />
             </li>

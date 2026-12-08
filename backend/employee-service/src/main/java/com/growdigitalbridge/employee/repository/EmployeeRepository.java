@@ -34,10 +34,14 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
      * every existing caller of this method today, including Directory and every Reporting V1
      * page that composes this endpoint. The cast forces a single, consistent, correct type for
      * the parameter across all of its uses regardless of whether the bound value is null.
+     *
+     * {@code :status} must stay uncast and be compared directly with the {@code EnumType.STRING}
+     * attribute: wrapping it in {@code cast(:status as string)} makes Hibernate bind the enum by ordinal,
+     * so no stored value ever matches and every status filter returns nothing.
      */
     @Query("""
             select e from Employee e
-            where (cast(:status as string) is null or cast(e.status as string) = cast(:status as string))
+            where (:status is null or e.status = :status)
               and (cast(:query as string) is null or lower(e.firstName) like lower(concat('%', cast(:query as string), '%'))
                                    or lower(e.lastName) like lower(concat('%', cast(:query as string), '%'))
                                    or lower(e.employeeNumber) like lower(concat('%', cast(:query as string), '%')))
@@ -47,7 +51,7 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
     @Query("""
             select e from Employee e
             where e.id in :allowedIds
-              and (cast(:status as string) is null or cast(e.status as string) = cast(:status as string))
+              and (:status is null or e.status = :status)
               and (cast(:query as string) is null or lower(e.firstName) like lower(concat('%', cast(:query as string), '%'))
                                    or lower(e.lastName) like lower(concat('%', cast(:query as string), '%'))
                                    or lower(e.employeeNumber) like lower(concat('%', cast(:query as string), '%')))

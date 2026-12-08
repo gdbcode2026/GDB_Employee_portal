@@ -93,7 +93,7 @@ public class PayslipService {
         DocumentServiceClient.DownloadResponse response = documentServiceClient.downloadOnBehalfOfCaller(payslip.getDocumentRef());
         auditLog.payslipDownloaded(payslip.getId(), payslip.getEmployeeRef(), viewerRole(payslip.getEmployeeRef()), actor, correlationId);
         return new PayslipDtos.DownloadResponse(payslip.getId(), response.documentId(), response.objectKey(),
-                response.checksum(), response.mimeType(), response.sizeBytes());
+                response.checksum(), response.mimeType(), response.sizeBytes(), response.downloadUrl(), response.downloadUrlExpiresAt());
     }
 
     private void authorizeOrThrow(Authentication authentication, UUID employeeRef) {

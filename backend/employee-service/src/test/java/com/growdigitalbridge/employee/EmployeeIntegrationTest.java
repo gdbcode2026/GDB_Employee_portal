@@ -22,6 +22,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -238,5 +239,65 @@ class EmployeeIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         return objectMapper.readValue(result.getResponse().getContentAsString(), EmployeeDtos.Response.class);
+    }
+
+    /*
+     * The status filter returned nothing for every value: casting the enum parameter to a string made
+     * Hibernate bind it by ordinal, which never matches the string-valued column. Payroll lists employees
+     * with this filter, so every payroll run was created with no employees. These tests run the real query.
+     */
+    @Test
+    void statusFilterMatchesStoredRowsUnderAllScope() throws Exception {
+        EmployeeDtos.Response active = createEmployee("EMP-600", "Statusfilter600", null);
+        EmployeeDtos.Response inactive = createEmployee("EMP-601", "Statusfilter601", null);
+        deactivate(inactive.id());
+        var readAll = jwt().authorities(new SimpleGrantedAuthority("employee.read.all"));
+
+        // Exactly what payroll asks for: a status and no search word.
+        mockMvc.perform(get("/api/v1/employees").param("status", "ACTIVE").param("size", "200").with(readAll))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + active.id() + "')]", hasSize(1)))
+                .andExpect(jsonPath("$.items[?(@.id=='" + inactive.id() + "')]", hasSize(0)));
+        mockMvc.perform(get("/api/v1/employees").param("status", "INACTIVE").param("size", "200").with(readAll))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + inactive.id() + "')]", hasSize(1)))
+                .andExpect(jsonPath("$.items[?(@.id=='" + active.id() + "')]", hasSize(0)));
+
+        // Combined with a search word, and the search word alone (no status) still returns both.
+        mockMvc.perform(get("/api/v1/employees").param("status", "ACTIVE").param("query", "statusfilter60").with(readAll))
+                .andExpect(jsonPath("$.page.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(active.id().toString()));
+        mockMvc.perform(get("/api/v1/employees").param("query", "statusfilter60").with(readAll))
+                .andExpect(jsonPath("$.page.total").value(2));
+    }
+
+    @Test
+    void statusFilterMatchesStoredRowsUnderTeamScope() throws Exception {
+        EmployeeDtos.Response manager = createEmployee("EMP-610", "Teamfiltermanager", "manager-subject-610");
+        EmployeeDtos.Response active = createEmployee("EMP-611", "Teamfilter611", null);
+        EmployeeDtos.Response inactive = createEmployee("EMP-612", "Teamfilter612", null);
+        deactivate(inactive.id());
+        when(organizationClient.resolveTeamScope(manager.id())).thenReturn(Set.of(active.id(), inactive.id()));
+        var readTeam = jwt().jwt(token -> token.subject("manager-subject-610"))
+                .authorities(new SimpleGrantedAuthority("employee.read.team"));
+
+        mockMvc.perform(get("/api/v1/employees").param("status", "ACTIVE").with(readTeam))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(active.id().toString()));
+        mockMvc.perform(get("/api/v1/employees").param("status", "INACTIVE").with(readTeam))
+                .andExpect(jsonPath("$.page.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(inactive.id().toString()));
+        mockMvc.perform(get("/api/v1/employees").with(readTeam))
+                .andExpect(jsonPath("$.page.total").value(2));
+    }
+
+    private void deactivate(UUID id) throws Exception {
+        mockMvc.perform(patch("/api/v1/employees/" + id)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("employee.update.all")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new EmployeeDtos.AdminUpdateRequest(null, null, null, null, EmployeeStatus.INACTIVE, null, null))))
+                .andExpect(status().isOk());
     }
 }

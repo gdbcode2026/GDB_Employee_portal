@@ -1,31 +1,15 @@
-"use client";
-
-import { useActionState } from "react";
 import { Icon } from "@/components/icons";
-import { resolvePayslipDownload, type DownloadActionState } from "./actions";
+import { BASE_PATH } from "@/lib/auth/config";
 
-const initialState: DownloadActionState = { status: "idle" };
-
+/**
+ * A plain link to the server route that streams the stored PDF. Deliberately not a Next.js `Link`:
+ * prefetching it would request (and audit) a download nobody asked for.
+ */
 export function DownloadPayslipButton({ payslipId }: { payslipId: string }) {
-  const boundAction = resolvePayslipDownload.bind(null, payslipId);
-  const [state, formAction, isPending] = useActionState(boundAction, initialState);
-
   return (
-    <form action={formAction} style={{ display: "inline" }}>
-      <button type="submit" className="btn btn-secondary" disabled={isPending}>
-        <Icon name="download" size={16} />
-        {isPending ? "Resolving…" : "Download PDF"}
-      </button>
-      <div role="status" aria-live="polite" style={{ marginTop: "0.5rem" }}>
-        {state.status === "error" && <span className="field-error">{state.message}</span>}
-        {state.status === "success" && state.reference && (
-          <p className="muted" style={{ fontSize: "0.85rem", maxWidth: "34rem" }}>
-            Secure document reference resolved (checksum {state.reference.checksum.slice(0, 12)}…). This
-            environment has no object storage provider configured yet, so the file itself cannot be
-            streamed to the browser - only the access-controlled reference above.
-          </p>
-        )}
-      </div>
-    </form>
+    <a className="btn btn-secondary" href={`${BASE_PATH}/payroll/${payslipId}/pdf`}>
+      <Icon name="download" size={16} />
+      Download PDF
+    </a>
   );
 }

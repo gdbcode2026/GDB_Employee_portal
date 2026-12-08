@@ -412,6 +412,8 @@ export interface PayslipDownloadResponse {
   checksum: string;
   mimeType: string;
   sizeBytes: number;
+  downloadUrl: string | null;
+  downloadUrlExpiresAt: string | null;
 }
 
 // Mirrors backend/document-service PolicyDtos field for field.

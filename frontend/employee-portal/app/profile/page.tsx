@@ -3,7 +3,8 @@ import type { EmployeeResponse } from "@/lib/api/types";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { NotFoundNotice } from "@/components/NotFoundNotice";
 import { PageHeader } from "@/components/PageHeader";
-import { formatDate } from "@/lib/format";
+import { StatusBadge } from "@/components/StatusBadge";
+import { formatDate, titleCase } from "@/lib/format";
 import { PhoneForm } from "./PhoneForm";
 import { EmergencyContactsPanel } from "./EmergencyContactsPanel";
 
@@ -39,21 +40,17 @@ export default async function ProfilePage() {
     <section aria-labelledby="profile-heading">
       <PageHeader title="My Profile" description="Your personal, employment, and emergency contact information." />
 
-      <div className="card" style={{ display: "flex", alignItems: "center", gap: "1.25rem", flexWrap: "wrap" }}>
+      <div className="card profile-summary">
         <span className="avatar avatar-lg">{initialsFor(employee.firstName, employee.lastName)}</span>
         <div>
-          <h2 id="profile-heading" style={{ marginBottom: "0.15rem" }}>
+          <h2 id="profile-heading">
             {employee.firstName} {employee.lastName}
           </h2>
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="muted">
             {employee.employment?.jobTitle ?? "No job title on file"} &middot; {employee.employeeNumber}
           </p>
         </div>
-        <span style={{ marginLeft: "auto" }}>
-          <span className={`badge ${employee.status === "ACTIVE" ? "badge-success" : "badge-neutral"}`}>
-            {employee.status}
-          </span>
-        </span>
+        <StatusBadge status={employee.status} />
       </div>
 
       <div className="card-grid grid-2" style={{ marginTop: "1.25rem" }}>
@@ -61,7 +58,7 @@ export default async function ProfilePage() {
           <div className="card-header">
             <h3>Personal information</h3>
           </div>
-          <dl className="payslip-meta-grid" style={{ marginBottom: 0 }}>
+          <dl className="detail-list">
             <div>
               <dt>Full name</dt>
               <dd>
@@ -78,11 +75,11 @@ export default async function ProfilePage() {
             </div>
             <div>
               <dt>Status</dt>
-              <dd>{employee.status}</dd>
+              <dd>
+                <StatusBadge status={employee.status} />
+              </dd>
             </div>
           </dl>
-          <h4 style={{ marginTop: "1.5rem" }}>Contact details</h4>
-          <PhoneForm currentPhone={employee.phone} />
         </div>
 
         <div className="card">
@@ -90,14 +87,14 @@ export default async function ProfilePage() {
             <h3>Employment information</h3>
           </div>
           {employee.employment ? (
-            <dl className="payslip-meta-grid" style={{ marginBottom: 0 }}>
+            <dl className="detail-list">
               <div>
                 <dt>Job title</dt>
                 <dd>{employee.employment.jobTitle}</dd>
               </div>
               <div>
                 <dt>Employment type</dt>
-                <dd>{employee.employment.employmentType.replace("_", " ")}</dd>
+                <dd>{titleCase(employee.employment.employmentType)}</dd>
               </div>
               <div>
                 <dt>Start date</dt>
@@ -105,7 +102,9 @@ export default async function ProfilePage() {
               </div>
               <div>
                 <dt>Status</dt>
-                <dd>{employee.employment.status}</dd>
+                <dd>
+                  <StatusBadge status={employee.employment.status} />
+                </dd>
               </div>
               {employee.employment.endDate && (
                 <div>
@@ -120,7 +119,14 @@ export default async function ProfilePage() {
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: "1.25rem" }}>
+      <div className="card">
+        <div className="card-header">
+          <h3>Contact details</h3>
+        </div>
+        <PhoneForm currentPhone={employee.phone} />
+      </div>
+
+      <div className="card">
         <div className="card-header">
           <h3>Emergency contacts</h3>
         </div>

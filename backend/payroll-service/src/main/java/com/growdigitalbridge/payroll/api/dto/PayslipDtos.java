@@ -35,5 +35,7 @@ public final class PayslipDtos {
             BigDecimal grossPay, BigDecimal totalDeductions, BigDecimal netPay, String amountInWords,
             YtdInfo ytd, TaxInfo tax, Instant generatedAt) { }
 
-    public record DownloadResponse(UUID payslipId, UUID documentId, String objectKey, String checksum, String mimeType, long sizeBytes) { }
+    /** {@code downloadUrl} is the short-lived link to the stored PDF, issued by Document Service only after the access check. */
+    public record DownloadResponse(UUID payslipId, UUID documentId, String objectKey, String checksum, String mimeType, long sizeBytes,
+                                    String downloadUrl, Instant downloadUrlExpiresAt) { }
 }
