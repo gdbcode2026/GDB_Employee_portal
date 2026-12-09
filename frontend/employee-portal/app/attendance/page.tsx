@@ -1,5 +1,6 @@
 import { apiClient, ApiError } from "@/lib/api/client";
-import type { AttendanceRecord, PageResponse, RegularizationRequest } from "@/lib/api/types";
+import type { AttendanceRecord, EmployeeResponse, PageResponse, RegularizationRequest } from "@/lib/api/types";
+import { ownRegularizations } from "@/lib/leave";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
@@ -42,9 +43,17 @@ export default async function AttendancePage({
     throw error;
   }
 
-  const regularizations = await safe(
-    apiClient.get<PageResponse<RegularizationRequest>>("/api/v1/attendance/regularizations?size=10"),
-  );
+  // The API also returns the team's requests to a manager; this page is personal, so ask for (and keep) only the
+  // signed-in employee's own.
+  const me = await safe(apiClient.get<EmployeeResponse>("/api/v1/employees/me"));
+  const regularizationsResult = me
+    ? await safe(
+        apiClient.get<PageResponse<RegularizationRequest>>(`/api/v1/attendance/regularizations?employeeId=${me.id}&size=10`),
+      )
+    : null;
+  const regularizations = regularizationsResult
+    ? { ...regularizationsResult, items: ownRegularizations(regularizationsResult.items, me?.id ?? null) }
+    : null;
 
   const today = new Date().toLocaleDateString("en-CA");
   const todayRecord = attendance.items.find((record) => record.workDate === today) ?? null;

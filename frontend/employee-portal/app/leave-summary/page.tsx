@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { UnavailableNotice } from "@/components/UnavailableNotice";
 import { StatCard } from "@/components/StatCard";
 import { EmptyState } from "@/components/EmptyState";
+import { countEmployeesWithBalances } from "@/lib/leave";
 
 async function safe<T>(promise: Promise<T>): Promise<T | null> {
   try {
@@ -227,7 +228,7 @@ export default async function LeaveSummaryPage({ searchParams }: { searchParams:
       ) : (
         <>
           <div className="card-grid grid-4">
-            <StatCard label="Employees with balances" value={String(yearBalances.length)} hint={`Period year ${selectedYear}`} icon="organization" />
+            <StatCard label="Employees with balances" value={String(countEmployeesWithBalances(yearBalances))} hint={`Period year ${selectedYear}`} icon="organization" />
             <StatCard label="Total allocated" value={days(totals.allocated)} icon="leave" />
             <StatCard label="Total used" value={days(totals.used)} icon="checkCircle" />
             <StatCard label="Total pending" value={days(totals.reserved)} hint="Submitted, not yet decided" icon="clock" />

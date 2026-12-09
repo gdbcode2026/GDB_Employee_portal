@@ -142,7 +142,7 @@ export interface RegularizationCreateRequest {
 }
 
 // Mirrors backend/leave-service response DTOs field for field.
-export type LeaveRequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type LeaveRequestStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
 
 export interface LeaveType {
   id: string;

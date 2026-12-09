@@ -6,6 +6,7 @@ import { StatCard } from "@/components/StatCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { formatDate } from "@/lib/format";
+import { balanceLabel, canCancelLeave, sortBalances } from "@/lib/leave";
 import { LeaveApplyForm } from "./LeaveApplyForm";
 import { CancelLeaveButton } from "./CancelLeaveButton";
 
@@ -50,10 +51,10 @@ export default async function LeavePage() {
             <EmptyState message="No leave balances have been allocated yet." icon="leave" />
           </div>
         ) : (
-          balances.map((balance) => (
+          sortBalances(balances, leaveTypeById).map((balance) => (
             <StatCard
               key={balance.id}
-              label={leaveTypeById.get(balance.leaveTypeId) ?? "Leave balance"}
+              label={balanceLabel(leaveTypeById.get(balance.leaveTypeId), balance.periodYear)}
               value={`${balance.available} days`}
               hint={`${balance.used} used of ${balance.allocated} allocated`}
               icon="leave"
@@ -90,7 +91,7 @@ export default async function LeavePage() {
                   <td>
                     <StatusBadge status={request.status} />
                   </td>
-                  <td>{request.status === "PENDING" && <CancelLeaveButton id={request.id} />}</td>
+                  <td>{canCancelLeave(request.status) && <CancelLeaveButton id={request.id} />}</td>
                 </tr>
               ))}
             </tbody>
