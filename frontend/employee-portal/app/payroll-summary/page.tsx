@@ -8,6 +8,7 @@ import { StatCard } from "@/components/StatCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { formatCurrency, formatPeriodLabel, titleCase } from "@/lib/format";
+import { summarizeRuns } from "@/lib/payroll-summary";
 
 interface PayrollSummarySearchParams {
   periodId?: string;
@@ -136,15 +137,7 @@ export default async function PayrollSummaryPage({
   const periodsResult = await safe(apiClient.get<PayrollPeriod[]>("/api/v1/payroll/periods"));
   const periods = periodsResult ?? [];
 
-  const totals = runs.items.reduce(
-    (acc, run) => ({
-      grossPay: acc.grossPay + run.totalGrossPay,
-      deductions: acc.deductions + run.totalDeductions,
-      employerContributions: acc.employerContributions + run.totalEmployerContributions,
-      netPay: acc.netPay + run.totalNetPay,
-    }),
-    { grossPay: 0, deductions: 0, employerContributions: 0, netPay: 0 },
-  );
+  const { regular, adjustment } = summarizeRuns(runs.items);
 
   return (
     <section aria-labelledby="payroll-summary-heading">
@@ -158,12 +151,29 @@ export default async function PayrollSummaryPage({
         <EmptyState message="No payroll runs match this filter." icon="payroll" />
       ) : (
         <>
-          <div className="card-grid grid-2">
-            <StatCard label="Gross pay" value={formatCurrency(totals.grossPay, "INR")} icon="payroll" />
-            <StatCard label="Employee deductions" value={formatCurrency(totals.deductions, "INR")} icon="payroll" />
-            <StatCard label="Employer contributions" value={formatCurrency(totals.employerContributions, "INR")} icon="payroll" />
-            <StatCard label="Net pay" value={formatCurrency(totals.netPay, "INR")} icon="payroll" />
-          </div>
+          {regular.runs > 0 && (
+            <>
+              <h2>Regular runs ({regular.runs})</h2>
+              <div className="card-grid grid-2">
+                <StatCard label="Gross pay" value={formatCurrency(regular.grossPay, "INR")} icon="payroll" />
+                <StatCard label="Employee deductions" value={formatCurrency(regular.deductions, "INR")} icon="payroll" />
+                <StatCard label="Employer contributions" value={formatCurrency(regular.employerContributions, "INR")} icon="payroll" />
+                <StatCard label="Net pay" value={formatCurrency(regular.netPay, "INR")} icon="payroll" />
+              </div>
+            </>
+          )}
+
+          {adjustment.runs > 0 && (
+            <>
+              <h2 style={{ marginTop: "1.25rem" }}>Adjustment runs ({adjustment.runs}) - shown separately</h2>
+              <div className="card-grid grid-2">
+                <StatCard label="Gross pay" value={formatCurrency(adjustment.grossPay, "INR")} icon="payroll" />
+                <StatCard label="Employee deductions" value={formatCurrency(adjustment.deductions, "INR")} icon="payroll" />
+                <StatCard label="Employer contributions" value={formatCurrency(adjustment.employerContributions, "INR")} icon="payroll" />
+                <StatCard label="Net pay" value={formatCurrency(adjustment.netPay, "INR")} icon="payroll" />
+              </div>
+            </>
+          )}
 
           <div className="card" style={{ marginTop: "1.25rem" }}>
             <div className="card-header">
@@ -215,7 +225,9 @@ export default async function PayrollSummaryPage({
             <h2>About this report</h2>
             <p>
               REGULAR and ADJUSTMENT runs for the same period are shown as separate rows, never merged into one
-              total - a correction run&apos;s figures are its own, not netted against the run it corrects. There is
+              total - a correction run&apos;s figures are its own, not netted against the run it corrects. The
+              headline cards total regular runs and adjustment runs separately, so a corrected period is never
+              counted twice. There is
               no combined &quot;total payroll cost&quot; figure: no such formula is documented for this system. See{" "}
               <code>docs/REPORTING_V1_REQUIREMENTS.md</code> (Section D3) for the full detail.
             </p>
