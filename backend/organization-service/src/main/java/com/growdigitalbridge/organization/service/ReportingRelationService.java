@@ -70,6 +70,15 @@ public class ReportingRelationService {
         return new ReportingRelationDtos.ScopeResponse(managerEmployeeRef, repository.findReportingScope(managerEmployeeRef));
     }
 
+    /** The employee's ACTIVE direct manager, or none. Skip-level managers are deliberately not returned. */
+    @Transactional(readOnly = true)
+    public ReportingRelationDtos.ManagerResponse resolveDirectManager(UUID employeeRef) {
+        UUID manager = repository.findByEmployeeRefAndStatus(employeeRef, ReportingRelationStatus.ACTIVE)
+                .map(ReportingRelation::getManagerEmployeeRef)
+                .orElse(null);
+        return new ReportingRelationDtos.ManagerResponse(employeeRef, manager);
+    }
+
     private void assertNoCycle(UUID employeeRef, UUID managerEmployeeRef) {
         UUID current = managerEmployeeRef;
         int depth = 0;

@@ -28,6 +28,7 @@ export function AppShell({ children, displayName, jobTitle, unreadNotificationCo
   const pathname = usePathname() ?? "/";
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,8 +41,14 @@ export function AppShell({ children, displayName, jobTitle, unreadNotificationCo
     setNavOpen(false);
   }, [pathname]);
 
+  const shellClasses = [
+    "app-shell",
+    navOpen ? "nav-open" : "",
+    sidebarCollapsed ? "sidebar-collapsed" : "",
+  ].filter(Boolean).join(" ");
+
   return (
-    <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
+    <div className={shellClasses}>
       <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />
       <aside className="app-sidebar" aria-label="Primary navigation">
         <div className="app-sidebar-brand">
@@ -55,12 +62,15 @@ export function AppShell({ children, displayName, jobTitle, unreadNotificationCo
           </div>
           <button
             type="button"
-            className="icon-btn app-sidebar-close"
+            className="icon-btn app-sidebar-toggle"
             style={{ color: "#fff" }}
-            aria-label="Close navigation"
-            onClick={() => setNavOpen(false)}
+            aria-label="Toggle navigation"
+            onClick={() => {
+              setSidebarCollapsed((prev) => !prev);
+              setNavOpen(false);
+            }}
           >
-            <Icon name="close" size={18} />
+            <Icon name="menu" size={20} />
           </button>
         </div>
         <nav className="sidebar-nav" aria-label="Primary">
@@ -92,7 +102,10 @@ export function AppShell({ children, displayName, jobTitle, unreadNotificationCo
             type="button"
             className="app-header-menu-btn"
             aria-label="Open navigation"
-            onClick={() => setNavOpen(true)}
+            onClick={() => {
+              setSidebarCollapsed(false);
+              setNavOpen(true);
+            }}
           >
             <Icon name="menu" size={22} />
           </button>

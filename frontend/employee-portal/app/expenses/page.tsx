@@ -8,6 +8,11 @@ import { EmptyState } from "@/components/EmptyState";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { ExpenseClaimForm } from "./ExpenseClaimForm";
 import { ClaimActions } from "./ClaimActions";
+import { getCurrentSession } from "@/lib/auth/session";
+
+async function safe<T>(promise: Promise<T>): Promise<T | null> {
+  try { return await promise; } catch { return null; }
+}
 
 export default async function ExpensesPage() {
   let claims: PageResponse<ExpenseClaim>;
@@ -24,6 +29,11 @@ export default async function ExpensesPage() {
     }
     throw error;
   }
+
+  const session = await safe(getCurrentSession());
+  const permissions = session?.permissions ?? [];
+  const canDecide = permissions.includes("expense.approve.team") || permissions.includes("expense.approve.all");
+  const canReimburse = permissions.includes("expense.reimburse");
 
   const pendingTotal = claims.items
     .filter((claim) => claim.status === "SUBMITTED")
@@ -70,7 +80,7 @@ export default async function ExpensesPage() {
                     <StatusBadge status={claim.status} />
                   </td>
                   <td>
-                    <ClaimActions id={claim.id} status={claim.status} />
+                    <ClaimActions id={claim.id} status={claim.status} canDecide={canDecide} canReimburse={canReimburse} />
                   </td>
                 </tr>
               ))}

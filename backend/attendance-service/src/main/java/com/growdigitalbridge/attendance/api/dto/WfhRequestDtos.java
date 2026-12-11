@@ -17,6 +17,9 @@ public final class WfhRequestDtos {
             @NotNull LocalDate endDate,
             @NotBlank @Size(max = 500) String reason) { }
 
+    /** Whether the employee already has approved work from home on any day of the asked range, and the first such period. */
+    public record OverlapResponse(boolean overlaps, LocalDate startDate, LocalDate endDate) { }
+
     public record DecisionRequest(@NotNull Decision decision) { }
 
     public record Response(UUID id, UUID employeeRef, LocalDate startDate, LocalDate endDate, String reason,

@@ -83,6 +83,11 @@ public class NotificationMessagingTopology {
     }
 
     @Bean
+    Binding leaveEscalatedBinding(Queue domainEventsQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(domainEventsQueue).to(domainEventsExchange).with("leave.escalated.v1");
+    }
+
+    @Bean
     Binding domainEventsDeadLetterBinding(Queue domainEventsDeadLetterQueue, DirectExchange deadLetterExchange) {
         return BindingBuilder.bind(domainEventsDeadLetterQueue).to(deadLetterExchange).with(QUEUE);
     }

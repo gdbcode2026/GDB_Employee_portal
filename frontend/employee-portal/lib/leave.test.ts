@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { LeaveBalance, RegularizationRequest } from "@/lib/api/types";
-import { balanceLabel, canCancelLeave, countEmployeesWithBalances, ownRegularizations, sortBalances } from "./leave";
+import {
+  balanceLabel,
+  canCancelLeave,
+  countEmployeesWithBalances,
+  dayPartLabel,
+  halfDayDateError,
+  ownRegularizations,
+  parseDayPart,
+  sortBalances,
+} from "./leave";
 
 const balance = (employeeRef: string, leaveTypeId: string, periodYear: number): LeaveBalance => ({
   id: `${employeeRef}-${leaveTypeId}-${periodYear}`, employeeRef, leaveTypeId, periodYear, allocated: 10, used: 0, reserved: 0, available: 10,
@@ -40,5 +49,27 @@ describe("leave page helpers", () => {
     const items = [regularization("1", "mia"), regularization("2", "eve"), regularization("3", "mia")];
     expect(ownRegularizations(items, "mia").map((i) => i.id)).toEqual(["1", "3"]);
     expect(ownRegularizations(items, null)).toEqual([]);
+  });
+});
+
+describe("half-day helpers", () => {
+  it("labels half days in plain English and says nothing for a whole day", () => {
+    expect(dayPartLabel("MORNING")).toBe("Morning only");
+    expect(dayPartLabel("AFTERNOON")).toBe("Afternoon only");
+    expect(dayPartLabel("FULL")).toBe("");
+    expect(dayPartLabel(undefined)).toBe("");
+  });
+
+  it("allows a half day only on a single date", () => {
+    expect(halfDayDateError("MORNING", "2027-03-01", "2027-03-01")).toBeNull();
+    expect(halfDayDateError("AFTERNOON", "2027-03-01", "2027-03-02")).toMatch(/single date/);
+    expect(halfDayDateError("FULL", "2027-03-01", "2027-03-05")).toBeNull();
+  });
+
+  it("treats anything that is not a half day as a whole day", () => {
+    expect(parseDayPart("MORNING")).toBe("MORNING");
+    expect(parseDayPart("AFTERNOON")).toBe("AFTERNOON");
+    expect(parseDayPart("")).toBe("FULL");
+    expect(parseDayPart("EVENING")).toBe("FULL");
   });
 });

@@ -34,7 +34,7 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
  *
  * Path rules grant entry using the platform RBAC capabilities only (RBAC.md:
  * {@code attendance.read.self/team/all}, {@code attendance.create.self},
- * {@code attendance.finalize.team}, {@code attendance.regularize.self/approve.team/approve.all},
+ * {@code attendance.finalize.team/all}, {@code attendance.override.all}, {@code attendance.regularize.self/approve.team/approve.all},
  * {@code wfh.create.self/approve.team/approve.all}). Fine-grained self/team visibility is
  * enforced in {@code AttendanceAccessGuard}, which resolves team scope by calling
  * Organization Service - never from a client-supplied identifier.
@@ -60,6 +60,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/attendance/me").hasAuthority("attendance.read.self")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/attendance/wfh-requests/approved-overlap")
+                        .hasAnyAuthority("attendance.read.self", "attendance.read.team", "attendance.read.all",
+                                "leave.create.self", "leave.approve.team", "leave.approve.all")
                         .requestMatchers(HttpMethod.GET, "/api/v1/attendance/wfh-requests/**")
                         .hasAnyAuthority("attendance.read.self", "attendance.read.team", "attendance.read.all")
                         .requestMatchers(HttpMethod.GET, "/api/v1/attendance/regularizations/**")
@@ -71,10 +74,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/wfh-requests/*/decisions")
                         .hasAnyAuthority("wfh.approve.team", "wfh.approve.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/wfh-requests").hasAuthority("wfh.create.self")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/attendance/corrections/*/decisions")
+                        .hasAnyAuthority("attendance.regularize.approve.team", "attendance.regularize.approve.all")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/attendance/corrections").hasAuthority("attendance.regularize.self")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/regularizations/*/decisions")
                         .hasAnyAuthority("attendance.regularize.approve.team", "attendance.regularize.approve.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/regularizations").hasAuthority("attendance.regularize.self")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/attendance/*/finalize").hasAuthority("attendance.finalize.team")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/attendance/*/finalize")
+                        .hasAnyAuthority("attendance.finalize.team", "attendance.finalize.all")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/attendance/*/override").hasAuthority("attendance.override.all")
                         .anyRequest().denyAll())
                 .build();
     }

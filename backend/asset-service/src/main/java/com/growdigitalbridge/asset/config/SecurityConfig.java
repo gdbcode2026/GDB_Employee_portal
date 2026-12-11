@@ -63,9 +63,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/assets/me").hasAuthority("asset.read.self")
                         .requestMatchers(HttpMethod.GET, "/api/v1/assets").hasAuthority("asset.read.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/asset-requests").hasAuthority("asset.request.self")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/asset-requests/me").hasAuthority("asset.request.self")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/asset-requests").hasAuthority("asset.assign")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/asset-requests/*/approve").hasAuthority("asset.assign")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/asset-requests/*/reject").hasAuthority("asset.assign")
                         .requestMatchers(HttpMethod.POST, "/api/v1/assets").hasAuthority("asset.manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/assets/*/assignments").hasAuthority("asset.assign")
                         .requestMatchers(HttpMethod.POST, "/api/v1/assignments/*/return").hasAuthority("asset.assign")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/assignments").hasAuthority("asset.assign")
                         .anyRequest().denyAll())
                 .build();
     }

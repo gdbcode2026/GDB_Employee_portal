@@ -31,10 +31,11 @@ class RegularizationController {
     @GetMapping
     PageResponse<RegularizationDtos.Response> list(Authentication authentication,
                                                      @RequestParam(required = false) UUID employeeId,
+                                                     @RequestParam(required = false) com.growdigitalbridge.attendance.domain.RegularizationStatus status,
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "20") int size,
                                                      @RequestParam(required = false) String sort) {
-        return service.list(authentication, employeeId, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.list(authentication, employeeId, status, PagingSupport.of(page, size, sort, "createdAt"));
     }
 
     @PostMapping

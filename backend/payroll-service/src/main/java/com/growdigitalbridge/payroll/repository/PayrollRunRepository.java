@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface PayrollRunRepository extends JpaRepository<PayrollRun, UUID> {
 
@@ -46,4 +48,10 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, UUID> {
      * absolute "one adjustment ever" business rule nobody has decided.
      */
     boolean existsByCorrectsRunIdAndStatusNot(UUID correctsRunId, PayrollRunStatus status);
+
+    /** FINALIZED runs (regular or adjustment) that include the employee and whose period contains the day. */
+    @Query("select r from PayrollRun r, PayrollPeriod p where r.periodId = p.id"
+            + " and r.status = com.growdigitalbridge.payroll.domain.PayrollRunStatus.FINALIZED"
+            + " and p.startDate <= :day and p.endDate >= :day and :employeeRef member of r.employeeSnapshot")
+    List<PayrollRun> findFinalizedRunsCovering(@Param("employeeRef") UUID employeeRef, @Param("day") java.time.LocalDate day);
 }

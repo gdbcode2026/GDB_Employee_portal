@@ -99,6 +99,21 @@
           "clientRole": true
         },
         {
+          "name": "attendance.finalize.all",
+          "description": "GDB permission capability (docs/security/RBAC.md permission catalogue)",
+          "clientRole": true
+        },
+        {
+          "name": "attendance.override.all",
+          "description": "GDB permission capability (docs/security/RBAC.md permission catalogue)",
+          "clientRole": true
+        },
+        {
+          "name": "attendance.policy.manage",
+          "description": "Reserved for future use: no API checks it and nobody holds it (docs/security/RBAC.md).",
+          "clientRole": true
+        },
+        {
           "name": "attendance.regularize.self",
           "description": "GDB permission capability (docs/security/RBAC.md permission catalogue)",
           "clientRole": true
@@ -603,7 +618,8 @@
           "document.read.team",
           "workflow.read.team",
           "report.read.team",
-          "organization.scope.read"
+          "organization.scope.read",
+          "project.manage"
         ]
       }
     },
@@ -631,7 +647,11 @@
           "attendance.read.self",
           "attendance.create.self",
           "attendance.regularize.self",
+          "attendance.read.all",
+          "attendance.regularize.approve.all",
+          "attendance.finalize.all",
           "wfh.create.self",
+          "wfh.approve.all",
           "leave.read.self",
           "leave.create.self",
           "leave.cancel.self",
@@ -665,7 +685,10 @@
           "workflow.manage",
           "performance.read.all",
           "performance.manage",
-          "report.read.all"
+          "report.read.all",
+          "asset.read.all",
+          "asset.manage",
+          "asset.assign"
         ]
       }
     },
@@ -807,6 +830,8 @@
           "attendance.create.self",
           "attendance.finalize.team",
           "attendance.regularize.self",
+          "attendance.finalize.all",
+          "attendance.override.all",
           "attendance.regularize.approve.team",
           "attendance.regularize.approve.all",
           "wfh.create.self",

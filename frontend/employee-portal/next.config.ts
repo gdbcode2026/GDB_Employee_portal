@@ -8,6 +8,8 @@ const GATEWAY_URL = process.env.GATEWAY_URL ?? "http://localhost:8080";
 const nextConfig: NextConfig = {
   basePath: "/employees",
   output: "standalone",
+  // Document uploads pass through a server action; the form caps files at 8 MB.
+  experimental: { serverActions: { bodySizeLimit: "9mb" } },
   async rewrites() {
     // Keeps any future client-side fetch same-origin (see docs/architecture/ARCHITECTURE.md's
     // "/employees" coexistence design) so the gateway never needs CORS configuration.

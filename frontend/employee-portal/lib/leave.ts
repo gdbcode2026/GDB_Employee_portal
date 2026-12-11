@@ -1,4 +1,24 @@
-import type { LeaveBalance, LeaveRequestStatus, RegularizationRequest } from "@/lib/api/types";
+import type { LeaveBalance, LeaveDayPart, LeaveRequestStatus, RegularizationRequest } from "@/lib/api/types";
+
+/** Plain-English note shown beside the dates of a half-day request; nothing for a whole day. */
+export function dayPartLabel(part: LeaveDayPart | null | undefined): string {
+  if (part === "MORNING") return "Morning only";
+  if (part === "AFTERNOON") return "Afternoon only";
+  return "";
+}
+
+/**
+ * Only the morning or afternoon half of a single date can be requested. Checked before sending so the person gets an
+ * instant message; the server enforces the same rule.
+ */
+export function halfDayDateError(part: string, startDate: string, endDate: string): string | null {
+  return part !== "FULL" && startDate !== endDate ? "A half day can only be requested for a single date." : null;
+}
+
+/** The value sent to the API: anything that is not a recognised half day is a whole day. */
+export function parseDayPart(value: string): LeaveDayPart {
+  return value === "MORNING" || value === "AFTERNOON" ? value : "FULL";
+}
 
 /** Leave Service calls a request that is waiting for a decision SUBMITTED (never PENDING); only these can be cancelled. */
 export function canCancelLeave(status: LeaveRequestStatus): boolean {

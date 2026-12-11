@@ -14,6 +14,11 @@ public interface RegularizationRequestRepository extends JpaRepository<Regulariz
     @Query("select r from RegularizationRequest r where r.employeeRef = :employeeRef")
     Page<RegularizationRequest> searchForEmployee(@Param("employeeRef") UUID employeeRef, Pageable pageable);
 
+    Page<RegularizationRequest> findByStatus(com.growdigitalbridge.attendance.domain.RegularizationStatus status, Pageable pageable);
+
+    Page<RegularizationRequest> findByEmployeeRefInAndStatus(Collection<UUID> employeeRefs,
+                                                              com.growdigitalbridge.attendance.domain.RegularizationStatus status, Pageable pageable);
+
     @Query("select r from RegularizationRequest r where r.employeeRef in :allowedIds")
     Page<RegularizationRequest> searchWithinScope(@Param("allowedIds") Collection<UUID> allowedIds, Pageable pageable);
 }

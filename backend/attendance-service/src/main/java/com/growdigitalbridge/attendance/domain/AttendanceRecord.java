@@ -70,11 +70,13 @@ public class AttendanceRecord {
     }
 
     public void checkOut(Instant checkOutAt, String actor, Instant now) {
+        requireNotFinalized("check out");
         this.checkOutAt = checkOutAt;
         touch(actor, now);
     }
 
     public void applyRegularization(Instant requestedCheckInAt, Instant requestedCheckOutAt, String actor, Instant now) {
+        requireNotFinalized("regularize");
         if (requestedCheckInAt != null) {
             this.checkInAt = requestedCheckInAt;
         }
@@ -82,6 +84,26 @@ public class AttendanceRecord {
             this.checkOutAt = requestedCheckOutAt;
         }
         touch(actor, now);
+    }
+
+    /** The only way to change a FINALIZED day: a correction that someone else approved (see AttendanceCorrectionService). */
+    public void applyApprovedCorrection(Instant correctedCheckInAt, Instant correctedCheckOutAt, String actor, Instant now) {
+        if (status != AttendanceStatus.FINALIZED) {
+            throw new IllegalStateException("Only a finalized day is changed by a correction.");
+        }
+        if (correctedCheckInAt != null) {
+            this.checkInAt = correctedCheckInAt;
+        }
+        if (correctedCheckOutAt != null) {
+            this.checkOutAt = correctedCheckOutAt;
+        }
+        touch(actor, now);
+    }
+
+    private void requireNotFinalized(String action) {
+        if (status == AttendanceStatus.FINALIZED) {
+            throw new IllegalStateException("A finalized attendance record cannot be changed directly (" + action + "); request a correction.");
+        }
     }
 
     public void finalizeRecord(String actor, Instant now) {

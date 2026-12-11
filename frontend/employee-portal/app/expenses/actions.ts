@@ -61,6 +61,50 @@ export async function submitExpenseClaim(_previous: ActionState, formData: FormD
   return { status: "success", message: "Expense claim submitted." };
 }
 
+export async function approveExpenseClaim(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const id = normalize(formData.get("id"));
+  const comment = normalize(formData.get("comment"));
+  try {
+    await apiClient.post(`/api/v1/expenses/claims/${id}/decisions`, { decision: "APPROVED", comment: comment || null });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { status: "error", message: error.detail ?? error.title ?? "Could not approve the claim." };
+    }
+    return { status: "error", message: "Something went wrong. Please try again." };
+  }
+  revalidatePath("/expenses");
+  return { status: "success", message: "Expense claim approved." };
+}
+
+export async function rejectExpenseClaim(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const id = normalize(formData.get("id"));
+  const comment = normalize(formData.get("comment"));
+  try {
+    await apiClient.post(`/api/v1/expenses/claims/${id}/decisions`, { decision: "REJECTED", comment: comment || null });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { status: "error", message: error.detail ?? error.title ?? "Could not reject the claim." };
+    }
+    return { status: "error", message: "Something went wrong. Please try again." };
+  }
+  revalidatePath("/expenses");
+  return { status: "success", message: "Expense claim rejected." };
+}
+
+export async function reimburseExpenseClaim(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const id = normalize(formData.get("id"));
+  try {
+    await apiClient.post(`/api/v1/expenses/claims/${id}/reimbursements`, {});
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { status: "error", message: error.detail ?? error.title ?? "Could not mark as reimbursed." };
+    }
+    return { status: "error", message: "Something went wrong. Please try again." };
+  }
+  revalidatePath("/expenses");
+  return { status: "success", message: "Expense claim marked as reimbursed." };
+}
+
 export async function cancelExpenseClaim(_previous: ActionState, formData: FormData): Promise<ActionState> {
   const id = normalize(formData.get("id"));
   try {

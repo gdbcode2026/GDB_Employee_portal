@@ -35,6 +35,14 @@ export function LeaveApplyForm({ leaveTypes }: { leaveTypes: LeaveType[] }) {
         </div>
       </div>
       <div>
+        <label htmlFor="dayPart">Duration</label>
+        <select id="dayPart" name="dayPart" defaultValue="FULL">
+          <option value="FULL">Full day(s)</option>
+          <option value="MORNING">Morning half-day (single date)</option>
+          <option value="AFTERNOON">Afternoon half-day (single date)</option>
+        </select>
+      </div>
+      <div>
         <label htmlFor="reason">Reason (optional)</label>
         <textarea id="reason" name="reason" maxLength={500} />
       </div>

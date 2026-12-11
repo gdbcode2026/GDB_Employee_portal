@@ -1,9 +1,11 @@
 package com.growdigitalbridge.leave.repository;
 
+import com.growdigitalbridge.leave.domain.EscalationStatus;
 import com.growdigitalbridge.leave.domain.LeaveRequest;
 import com.growdigitalbridge.leave.domain.LeaveRequestStatus;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,6 +14,24 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, UUID> {
+
+    /** Pending requests that cannot follow the normal manager route (the manual "Needs escalation" list). */
+    Page<LeaveRequest> findByStatusAndEscalationStatus(LeaveRequestStatus status, EscalationStatus escalationStatus, Pageable pageable);
+
+    Page<LeaveRequest> findByStatusAndEscalationStatusNot(LeaveRequestStatus status, EscalationStatus escalationStatus, Pageable pageable);
+
+    /** Active (submitted or approved) requests of one employee sharing at least one calendar day with from..to. */
+    @Query("select r from LeaveRequest r where r.employeeRef = :employeeRef and r.status in :statuses"
+            + " and r.startDate <= :to and r.endDate >= :from order by r.startDate")
+    List<LeaveRequest> findOverlapping(@Param("employeeRef") UUID employeeRef, @Param("statuses") Collection<LeaveRequestStatus> statuses,
+                                        @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
+     * Makes work on one employee's requests take turns until the transaction ends, so two requests submitted at the
+     * same moment cannot both pass the overlap check. Must be called inside a transaction.
+     */
+    @Query(value = "select cast(pg_advisory_xact_lock(hashtextextended(:key, 0)) as text)", nativeQuery = true)
+    String lockEmployee(@Param("key") String key);
 
     /*
      * A request matches the optional {@code from}/{@code to} window when it overlaps it (both

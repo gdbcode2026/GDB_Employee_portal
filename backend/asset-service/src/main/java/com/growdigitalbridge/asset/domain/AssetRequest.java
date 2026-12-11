@@ -77,6 +77,13 @@ public class AssetRequest {
         this.updatedAt = now;
     }
 
+    /** A direct decision by an asset administrator, without a Workflow instance. */
+    public void decide(AssetRequestStatus status, String actor, Instant now) {
+        this.status = status;
+        this.updatedBy = actor;
+        this.updatedAt = now;
+    }
+
     public void cancel(String actor, Instant now) {
         this.status = AssetRequestStatus.CANCELLED;
         this.updatedBy = actor;

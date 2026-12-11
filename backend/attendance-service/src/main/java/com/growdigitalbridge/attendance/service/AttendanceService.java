@@ -65,6 +65,9 @@ public class AttendanceService {
         if (record.getCheckOutAt() != null) {
             throw new ConflictException("Already checked out for " + workDate + ".");
         }
+        if (record.getStatus() == AttendanceStatus.FINALIZED) {
+            throw new ConflictException("Attendance for " + workDate + " is finalized and can only be changed by a correction request.");
+        }
         record.checkOut(Instant.now(), actor, Instant.now());
         return toResponse(record);
     }
@@ -108,6 +111,9 @@ public class AttendanceService {
     public AttendanceDtos.Response finalizeRecord(UUID id, Authentication authentication, String actor, UUID correlationId) {
         AttendanceRecord record = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance record " + id + " was not found."));
+        if (accessGuard.requireSelf(authentication).equals(record.getEmployeeRef())) {
+            throw new AccessDeniedException("You cannot finalize your own attendance record.");
+        }
         if (!accessGuard.canFinalize(authentication, record.getEmployeeRef())) {
             throw new ResourceNotFoundException("Attendance record " + id + " was not found.");
         }
@@ -119,7 +125,8 @@ public class AttendanceService {
                 "attendanceId", record.getId().toString(),
                 "employeeId", record.getEmployeeRef().toString(),
                 "workDate", record.getWorkDate().toString(),
-                "status", record.getStatus().name()), correlationId);
+                "status", record.getStatus().name(),
+                "finalizedBy", actor), correlationId);
         return toResponse(record);
     }
 

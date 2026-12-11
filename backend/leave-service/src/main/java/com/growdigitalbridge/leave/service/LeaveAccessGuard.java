@@ -2,10 +2,12 @@ package com.growdigitalbridge.leave.service;
 
 import com.growdigitalbridge.leave.client.EmployeeClient;
 import com.growdigitalbridge.leave.client.OrganizationClient;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
 /**
@@ -43,6 +45,36 @@ public class LeaveAccessGuard {
             return true;
         }
         return hasAuthority(authentication, teamAuthority) && isWithinCallersTeamScope(authentication, targetEmployeeRef);
+    }
+
+    /** The caller's realm roles from the validated token (HR, SUPER_ADMIN, ...). Empty when the token carries none. */
+    public Set<String> rolesOf(Authentication authentication) {
+        if (authentication instanceof JwtAuthenticationToken token) {
+            List<String> roles = token.getToken().getClaimAsStringList("roles");
+            return roles == null ? Set.of() : Set.copyOf(roles);
+        }
+        return Set.of();
+    }
+
+    /** The employee's direct manager (one level). Empty if none, or if Organization Service cannot be reached. */
+    public Optional<UUID> directManagerOf(UUID employeeRef) {
+        return organizationClient.resolveDirectManager(employeeRef);
+    }
+
+    /** Never null: a missing answer is "unknown". */
+    public OrganizationClient.ManagerLookup directManagerLookupOf(UUID employeeRef) {
+        OrganizationClient.ManagerLookup lookup = organizationClient.lookupDirectManager(employeeRef);
+        return lookup == null ? OrganizationClient.ManagerLookup.UNKNOWN : lookup;
+    }
+
+    public Set<UUID> teamScopeOf(UUID managerRef) {
+        return organizationClient.resolveTeamScope(managerRef);
+    }
+
+    public ApprovalPolicy.Approver approverOf(Authentication authentication) {
+        return new ApprovalPolicy.Approver(resolveSelf(authentication).orElse(null),
+                hasAuthority(authentication, "leave.approve.all"), hasAuthority(authentication, "leave.approve.team"),
+                rolesOf(authentication));
     }
 
     public ListScope resolveListScope(Authentication authentication) {

@@ -1,6 +1,7 @@
 import { apiClient, ApiError } from "@/lib/api/client";
-import type { AttendanceRecord, EmployeeResponse, PageResponse, RegularizationRequest } from "@/lib/api/types";
+import type { AttendanceCorrection, AttendanceRecord, EmployeeResponse, PageResponse, RegularizationRequest } from "@/lib/api/types";
 import { ownRegularizations } from "@/lib/leave";
+import { describeTimeChange } from "@/lib/approvals";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
@@ -9,6 +10,10 @@ import { CheckInOutActions } from "@/components/CheckInOutActions";
 import { Pagination } from "@/components/Pagination";
 import { formatDate, formatTime } from "@/lib/format";
 import { RegularizationForm } from "./RegularizationForm";
+import { CorrectionForm } from "./CorrectionForm";
+import Link from "next/link";
+import { getCurrentSession } from "@/lib/auth/session";
+import { canViewTeamAttendance } from "@/lib/team-attendance";
 
 async function safe<T>(promise: Promise<T>): Promise<T | null> {
   try {
@@ -55,13 +60,33 @@ export default async function AttendancePage({
     ? { ...regularizationsResult, items: ownRegularizations(regularizationsResult.items, me?.id ?? null) }
     : null;
 
+  // As above: a manager also receives the team's corrections, so keep only the signed-in employee's own.
+  const correctionsResult = me
+    ? await safe(apiClient.get<PageResponse<AttendanceCorrection>>(`/api/v1/attendance/corrections?employeeId=${me.id}&size=10`))
+    : null;
+  const corrections = (correctionsResult?.items ?? []).filter((item) => item.employeeRef === me?.id);
+
+  const session = await safe(getCurrentSession());
+  const showTeamLink = canViewTeamAttendance(session?.permissions ?? []);
+
   const today = new Date().toLocaleDateString("en-CA");
   const todayRecord = attendance.items.find((record) => record.workDate === today) ?? null;
   const canCheckOut = Boolean(todayRecord?.checkInAt && !todayRecord?.checkOutAt);
 
   return (
     <section aria-labelledby="attendance-heading">
-      <PageHeader title="Attendance" description="Track your daily check-ins and request corrections." />
+      <PageHeader
+        title="Attendance"
+        description="Track your daily check-ins and request corrections."
+        actions={
+          <>
+            <Link href="/attendance/wfh" className="btn btn-primary btn-sm">Work from Home</Link>
+            {showTeamLink && (
+              <Link href="/attendance/team" className="btn btn-ghost btn-sm">Team Attendance</Link>
+            )}
+          </>
+        }
+      />
 
       <div className="card">
         <div className="card-header">
@@ -135,8 +160,45 @@ export default async function AttendancePage({
             ))}
           </ul>
         )}
-        <h3 style={{ marginTop: "1.5rem" }}>Request a correction</h3>
+        <h3 style={{ marginTop: "1.5rem" }}>Request a regularization</h3>
+        <p className="muted">For a day that has not been finalized yet.</p>
         <RegularizationForm />
+      </div>
+
+      <div className="card" style={{ marginTop: "1.25rem" }}>
+        <div className="card-header">
+          <h2>Corrections to finalized days</h2>
+        </div>
+        <p className="muted">
+          A finalized day is never edited directly. Ask for a correction; the original times are kept and someone else
+          must approve it.
+        </p>
+        {corrections.length === 0 ? (
+          <EmptyState message="No corrections requested." icon="calendar" />
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {corrections.map((correction) => (
+              <li key={correction.id} className="list-row">
+                <div className="list-row-main">
+                  <div>
+                    <div className="list-row-title">{formatDate(correction.workDate)}</div>
+                    <div className="list-row-sub">
+                      In {describeTimeChange(correction.originalCheckInAt, correction.proposedCheckInAt, formatTime)}, out{" "}
+                      {describeTimeChange(correction.originalCheckOutAt, correction.proposedCheckOutAt, formatTime)}
+                    </div>
+                    <div className="list-row-sub">{correction.reason}</div>
+                    {correction.exceptionalOverride && <div className="list-row-sub">Exceptional override by a Super Admin</div>}
+                  </div>
+                </div>
+                <div className="list-row-end">
+                  <StatusBadge status={correction.status} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <h3 style={{ marginTop: "1.5rem" }}>Request a correction</h3>
+        <CorrectionForm />
       </div>
     </section>
   );

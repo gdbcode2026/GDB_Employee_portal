@@ -1,5 +1,7 @@
 import { apiClient, ApiError } from "@/lib/api/client";
-import type { Goal, PageResponse, PerformanceReview } from "@/lib/api/types";
+import { EmployeeOptionsProvider } from "@/components/EmployeePicker";
+import { loadEmployeeOptions } from "@/lib/employees";
+import type { Goal, PageResponse, PerformanceReview, ReviewCycle } from "@/lib/api/types";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
@@ -9,6 +11,11 @@ import { Icon } from "@/components/icons";
 import { formatDate } from "@/lib/format";
 import { GoalForm } from "./GoalForm";
 import { GoalStatusControl } from "./GoalStatusControl";
+import { ReviewCycleForm } from "./ReviewCycleForm";
+import { EditCycleForm } from "./EditCycleForm";
+import { CreateReviewForm } from "./CreateReviewForm";
+import { SubmitReviewForm } from "./SubmitReviewForm";
+import { getCurrentSession } from "@/lib/auth/session";
 
 async function safe<T>(promise: Promise<T>): Promise<T | null> {
   try {
@@ -34,11 +41,24 @@ export default async function PerformancePage() {
     throw error;
   }
 
-  const reviews = await safe(apiClient.get<PageResponse<PerformanceReview>>("/api/v1/performance/reviews?size=10"));
+  const [reviews, cycles, session] = await Promise.all([
+    safe(apiClient.get<PageResponse<PerformanceReview>>("/api/v1/performance/reviews?size=10")),
+    safe(apiClient.get<ReviewCycle[]>("/api/v1/performance/cycles")),
+    safe(getCurrentSession()),
+  ]);
+
+  const permissions = session?.permissions ?? [];
+  const canManage = permissions.includes("performance.manage");
+  const canReview = canManage || permissions.includes("performance.review.submit.team");
+
   const openGoals = goals.items.filter((goal) => goal.status === "OPEN" || goal.status === "IN_PROGRESS");
   const completedGoals = goals.items.filter((goal) => goal.status === "COMPLETED");
+  const draftReviews = (reviews?.items ?? []).filter((r) => r.status === "DRAFT");
+
+  const employees = canReview ? await loadEmployeeOptions() : null;
 
   return (
+    <EmployeeOptionsProvider options={employees}>
     <section aria-labelledby="performance-heading">
       <PageHeader title="Performance" description="Track your goals and review history." />
 
@@ -81,35 +101,100 @@ export default async function PerformancePage() {
 
       <div className="card" style={{ marginTop: "1.25rem" }}>
         <div className="card-header">
-          <h2>Review history</h2>
+          <h2>Review cycles</h2>
         </div>
-        {!reviews || reviews.items.length === 0 ? (
-          <EmptyState message="No performance reviews on file yet." icon="performance" />
+        {!cycles || cycles.length === 0 ? (
+          <EmptyState message="No review cycles created yet." icon="calendar" />
         ) : (
           <table className="data-table">
             <thead>
               <tr>
-                <th>Cycle</th>
-                <th>Rating</th>
+                <th>Name</th>
+                <th>Start</th>
+                <th>End</th>
                 <th>Status</th>
-                <th>Submitted</th>
+                {canManage && <th />}
               </tr>
             </thead>
             <tbody>
-              {reviews.items.map((review) => (
-                <tr key={review.id}>
-                  <td>{review.cycleId}</td>
-                  <td>{review.rating ?? "—"}</td>
-                  <td>
-                    <StatusBadge status={review.status} />
-                  </td>
-                  <td>{formatDate(review.submittedAt)}</td>
+              {cycles.map((cycle) => (
+                <tr key={cycle.id}>
+                  <td>{cycle.name}</td>
+                  <td>{formatDate(cycle.startDate)}</td>
+                  <td>{formatDate(cycle.endDate)}</td>
+                  <td><StatusBadge status={cycle.status} /></td>
+                  {canManage && (
+                    <td>
+                      <details>
+                        <summary>Edit</summary>
+                        <EditCycleForm cycle={cycle} />
+                      </details>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+        {canManage && (
+          <>
+            <h3 style={{ marginTop: "1.5rem" }}>Create a review cycle</h3>
+            <ReviewCycleForm />
+          </>
+        )}
+      </div>
+
+      <div className="card" style={{ marginTop: "1.25rem" }}>
+        <div className="card-header">
+          <h2>Reviews</h2>
+        </div>
+        {!reviews || reviews.items.length === 0 ? (
+          <EmptyState message="No performance reviews on file yet." icon="performance" />
+        ) : (
+          <>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Cycle</th>
+                  <th>Rating</th>
+                  <th>Status</th>
+                  <th>Submitted</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reviews.items.map((review) => (
+                  <tr key={review.id}>
+                    <td>{cycles?.find((c) => c.id === review.cycleId)?.name ?? review.cycleId}</td>
+                    <td>{review.rating ?? "—"}</td>
+                    <td><StatusBadge status={review.status} /></td>
+                    <td>{formatDate(review.submittedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {draftReviews.length > 0 && (
+              <>
+                <h3 style={{ marginTop: "1.5rem" }}>Submit a draft review</h3>
+                {draftReviews.map((review) => (
+                  <div key={review.id} style={{ marginBottom: "1rem" }}>
+                    <p className="muted" style={{ marginBottom: "0.5rem" }}>
+                      Review for cycle: {cycles?.find((c) => c.id === review.cycleId)?.name ?? review.cycleId}
+                    </p>
+                    <SubmitReviewForm reviewId={review.id} />
+                  </div>
+                ))}
+              </>
+            )}
+          </>
+        )}
+        {canReview && cycles && cycles.length > 0 && (
+          <>
+            <h3 style={{ marginTop: "1.5rem" }}>Create a review</h3>
+            <CreateReviewForm cycles={cycles} />
+          </>
+        )}
       </div>
     </section>
+    </EmployeeOptionsProvider>
   );
 }

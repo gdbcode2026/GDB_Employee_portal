@@ -67,6 +67,11 @@ public class AssetService {
         return assetRepository.findAllById(assetIds).stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<AssetAssignmentDtos.Response> listOpenAssignments() {
+        return assignmentRepository.findByReturnedAtIsNullOrderByAssignedAtDesc().stream().map(this::toResponse).toList();
+    }
+
     @Transactional
     public AssetAssignmentDtos.Response assign(UUID assetId, AssetAssignmentDtos.CreateRequest request, String actor,
                                                 UUID correlationId) {

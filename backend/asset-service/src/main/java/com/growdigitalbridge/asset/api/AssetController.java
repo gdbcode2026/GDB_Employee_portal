@@ -53,6 +53,11 @@ class AssetController {
         return ResponseEntity.created(URI.create("/api/v1/assignments/" + created.id())).body(created);
     }
 
+    @GetMapping("/api/v1/assignments")
+    List<AssetAssignmentDtos.Response> openAssignments() {
+        return service.listOpenAssignments();
+    }
+
     @PostMapping("/api/v1/assignments/{id}/return")
     AssetAssignmentDtos.Response returnAsset(@PathVariable UUID id, @Valid @RequestBody(required = false) AssetAssignmentDtos.ReturnRequest request) {
         AssetAssignmentDtos.ReturnRequest body = request == null ? new AssetAssignmentDtos.ReturnRequest(null) : request;

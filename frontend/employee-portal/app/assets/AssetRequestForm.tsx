@@ -9,7 +9,7 @@ export function AssetRequestForm() {
   const [state, formAction, isPending] = useActionState(requestAsset, initialState);
 
   return (
-    <form action={formAction} className="inline-form">
+    <form action={formAction} className="form-grid">
       <div>
         <label htmlFor="type">Asset type</label>
         <input id="type" name="type" type="text" required maxLength={120} placeholder="e.g. Laptop, Monitor" />

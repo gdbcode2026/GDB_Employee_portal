@@ -28,9 +28,11 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/attendance", label: "Attendance", icon: "attendance" },
       { href: "/leave", label: "Leave", icon: "leave" },
+      { href: "/approvals", label: "Approvals", icon: "checkCircle" },
       { href: "/leave-summary", label: "Leave Summary", icon: "leave" },
       { href: "/payroll", label: "Payroll", icon: "payroll" },
       { href: "/payroll-summary", label: "Payroll Cost Summary", icon: "payroll" },
+      { href: "/payroll/admin", label: "Payroll Admin", icon: "payroll" },
       { href: "/expenses", label: "Expenses", icon: "expenses" },
       { href: "/expense-summary", label: "Expense Summary", icon: "expenses" },
       { href: "/projects", label: "Projects & Tasks", icon: "projects" },
@@ -40,6 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Resources",
     items: [
+      { href: "/workflows", label: "Workflows", icon: "checkCircle" },
       { href: "/documents", label: "Documents & Policies", icon: "documents" },
       { href: "/assets", label: "Assets", icon: "assets" },
       { href: "/notifications", label: "Notifications", icon: "notifications" },

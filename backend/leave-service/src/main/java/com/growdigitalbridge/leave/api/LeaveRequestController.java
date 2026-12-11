@@ -43,6 +43,25 @@ class LeaveRequestController {
         return service.list(authentication, employeeId, status, leaveTypeId, from, to, PagingSupport.of(page, size, sort, "createdAt"));
     }
 
+    /** Pending requests this caller can decide now - the Approvals page's leave section. */
+    @GetMapping("/awaiting-my-decision")
+    PageResponse<LeaveRequestDtos.Response> awaitingMyDecision(Authentication authentication) {
+        return service.awaitingMyDecision(authentication);
+    }
+
+    /** The manual "Needs escalation" list for HR and Super Admin. There are no automatic escalation timers. */
+    @GetMapping("/needs-escalation")
+    PageResponse<LeaveRequestDtos.Response> needsEscalation(Authentication authentication) {
+        return service.needsEscalation(authentication);
+    }
+
+    @GetMapping("/approved-overlap")
+    LeaveRequestDtos.OverlapResponse approvedOverlap(Authentication authentication, @RequestParam UUID employeeId,
+                                                      @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+                                                      @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to) {
+        return service.approvedLeaveOverlap(authentication, employeeId, from, to);
+    }
+
     @PostMapping
     ResponseEntity<LeaveRequestDtos.Response> create(Authentication authentication, @Valid @RequestBody LeaveRequestDtos.CreateRequest request) {
         LeaveRequestDtos.Response created = service.create(authentication, request, CurrentActor.resolve(), CurrentCorrelation.resolve());

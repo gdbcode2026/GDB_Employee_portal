@@ -11,4 +11,6 @@ public interface AssetAssignmentRepository extends JpaRepository<AssetAssignment
     Optional<AssetAssignment> findByAssetIdAndReturnedAtIsNull(UUID assetId);
 
     List<AssetAssignment> findByEmployeeRefAndReturnedAtIsNull(UUID employeeRef);
+
+    List<AssetAssignment> findByReturnedAtIsNullOrderByAssignedAtDesc();
 }

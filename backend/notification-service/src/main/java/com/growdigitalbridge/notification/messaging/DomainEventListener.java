@@ -106,11 +106,28 @@ public class DomainEventListener {
                     "Attendance regularization approved",
                     "Your attendance regularization request has been approved.",
                     event.eventId(), now);
+            case "leave.escalated.v1" -> new Notification(UUID.randomUUID(), employeeId(payload),
+                    NotificationType.LEAVE_ESCALATED,
+                    "Leave request needs escalation",
+                    "Your leave request could not be routed to a direct manager and needs manual approval by HR or a Super Admin. "
+                            + "Reason: " + escalationReason(payload),
+                    event.eventId(), now);
             default -> null;
         };
     }
 
     private UUID employeeId(Map<String, Object> payload) {
         return UUID.fromString(String.valueOf(payload.get("employeeId")));
+    }
+
+    private static String escalationReason(Map<String, Object> payload) {
+        Object status = payload.get("escalationStatus");
+        if (status == null) return "unknown";
+        return switch (String.valueOf(status)) {
+            case "NO_DIRECT_MANAGER" -> "no direct manager found";
+            case "AWAITING_PEER_APPROVER" -> "needs another HR approver or a Super Admin";
+            case "AWAITING_ANOTHER_SUPER_ADMIN" -> "needs another Super Admin";
+            default -> String.valueOf(status).toLowerCase().replace('_', ' ');
+        };
     }
 }

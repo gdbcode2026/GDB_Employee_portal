@@ -69,6 +69,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/organization/reporting-relations/scope/*")
                         .hasAnyAuthority("organization.scope.read", "organization.read", "organization.manage")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/organization/reporting-relations/manager-of/*")
+                        .hasAnyAuthority("organization.scope.read", "organization.read", "organization.manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/organization/**").hasAuthority("organization.read")
                         .requestMatchers("/api/v1/organization/**").hasAuthority("organization.manage")
                         .anyRequest().denyAll())

@@ -5,6 +5,8 @@ import { NotFoundNotice } from "@/components/NotFoundNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDate, titleCase } from "@/lib/format";
+import { getCurrentSession } from "@/lib/auth/session";
+import { EditEmployeeForm } from "./EditEmployeeForm";
 
 function initialsFor(first: string, last: string): string {
   return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
@@ -15,6 +17,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
 
   try {
     const employee = await apiClient.get<EmployeeResponse>(`/api/v1/employees/${id}`);
+    const session = await getCurrentSession();
+    const canEdit = session?.permissions?.includes("employee.update.all") ?? false;
     return (
       <section aria-labelledby="employee-detail-heading">
         <PageHeader title={`${employee.firstName} ${employee.lastName}`} />
@@ -68,6 +72,15 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
             )}
           </dl>
         </div>
+
+        {canEdit && (
+          <div className="card" style={{ marginTop: "1.25rem" }}>
+            <div className="card-header">
+              <h3>Edit employee</h3>
+            </div>
+            <EditEmployeeForm key={employee.updatedAt} employee={employee} />
+          </div>
+        )}
       </section>
     );
   } catch (error) {

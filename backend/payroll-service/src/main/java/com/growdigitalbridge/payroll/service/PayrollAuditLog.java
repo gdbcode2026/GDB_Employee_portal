@@ -156,6 +156,12 @@ public class PayrollAuditLog {
                 ruleId, code, ruleVersion, actor, correlationId);
     }
 
+    /** Times are not logged; the stored correction row holds them. */
+    public void attendanceCorrectionReceived(UUID correctionRef, UUID employeeRef, int flaggedRuns, String approvedBy, UUID correlationId) {
+        log.info("action=attendance_correction.received correctionId={} employeeRef={} flaggedFinalizedRuns={} approvedBy={} correlationId={}",
+                correctionRef, employeeRef, flaggedRuns, approvedBy, correlationId);
+    }
+
     private void record(String action, UUID resourceId, String actor, UUID correlationId, String note) {
         log.info("action={} resourceId={} actor={} correlationId={} note={}", action, resourceId, actor, correlationId, note);
     }

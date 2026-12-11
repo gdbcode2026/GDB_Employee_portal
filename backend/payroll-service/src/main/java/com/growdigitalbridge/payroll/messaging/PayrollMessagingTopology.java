@@ -30,6 +30,8 @@ public class PayrollMessagingTopology {
     private static final String ATTENDANCE_DLQ = "payroll.attendance-finalized.v1.dlq";
     private static final String LEAVE_QUEUE = "payroll.leave-approved.v1";
     private static final String LEAVE_DLQ = "payroll.leave-approved.v1.dlq";
+    private static final String CORRECTION_QUEUE = "payroll.attendance-correction-approved.v1";
+    private static final String CORRECTION_DLQ = "payroll.attendance-correction-approved.v1.dlq";
 
     @Bean
     TopicExchange domainEventsExchange() {
@@ -85,6 +87,29 @@ public class PayrollMessagingTopology {
     @Bean
     Binding leaveApprovedDeadLetterBinding(Queue leaveApprovedDeadLetterQueue, DirectExchange deadLetterExchange) {
         return BindingBuilder.bind(leaveApprovedDeadLetterQueue).to(deadLetterExchange).with(LEAVE_QUEUE);
+    }
+
+    @Bean
+    Queue attendanceCorrectionQueue() {
+        return QueueBuilder.durable(CORRECTION_QUEUE)
+                .deadLetterExchange(DLX)
+                .deadLetterRoutingKey(CORRECTION_QUEUE)
+                .build();
+    }
+
+    @Bean
+    Queue attendanceCorrectionDeadLetterQueue() {
+        return QueueBuilder.durable(CORRECTION_DLQ).build();
+    }
+
+    @Bean
+    Binding attendanceCorrectionBinding(Queue attendanceCorrectionQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(attendanceCorrectionQueue).to(domainEventsExchange).with("attendance.correction-approved.v1");
+    }
+
+    @Bean
+    Binding attendanceCorrectionDeadLetterBinding(Queue attendanceCorrectionDeadLetterQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(attendanceCorrectionDeadLetterQueue).to(deadLetterExchange).with(CORRECTION_QUEUE);
     }
 
     /** Trusts the platform's own packages so {@code DomainEvent} round-trips as JSON, not a Java-serialized blob. */

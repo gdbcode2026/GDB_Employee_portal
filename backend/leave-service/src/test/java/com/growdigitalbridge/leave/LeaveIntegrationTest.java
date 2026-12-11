@@ -6,8 +6,11 @@ import com.growdigitalbridge.leave.api.dto.Decision;
 import com.growdigitalbridge.leave.api.dto.LeaveBalanceDtos;
 import com.growdigitalbridge.leave.api.dto.LeaveRequestDtos;
 import com.growdigitalbridge.leave.api.dto.LeaveTypeDtos;
+import com.growdigitalbridge.leave.client.AttendanceClient;
 import com.growdigitalbridge.leave.client.EmployeeClient;
 import com.growdigitalbridge.leave.client.OrganizationClient;
+import com.growdigitalbridge.leave.domain.DayPart;
+import com.growdigitalbridge.leave.domain.EscalationStatus;
 import com.growdigitalbridge.leave.domain.LeaveRequest;
 import com.growdigitalbridge.leave.domain.LeaveRequestStatus;
 import com.growdigitalbridge.leave.repository.LeaveRequestRepository;
@@ -84,6 +87,9 @@ class LeaveIntegrationTest {
     @MockitoBean
     private OrganizationClient organizationClient;
 
+    @MockitoBean
+    private AttendanceClient attendanceClient;
+
     /**
      * All leave dates live in one fixed calendar year (always the year after the one the test runs
      * in) and the balance is allocated for that same year. LeaveRequestService looks the balance
@@ -147,6 +153,8 @@ class LeaveIntegrationTest {
         assertThat(afterSubmit.reserved()).isEqualByComparingTo("3");
         assertThat(afterSubmit.available()).isEqualByComparingTo("7");
 
+        // Nobody may decide their own request, so a different person is the caller for the decision.
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(UUID.randomUUID()));
         mockMvc.perform(post("/api/v1/leave/requests/" + leaveRequest.id() + "/decisions")
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -154,6 +162,7 @@ class LeaveIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"));
 
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(employeeId));
         LeaveBalanceDtos.Response afterApproval = fetchSelfBalance();
         assertThat(afterApproval.reserved()).isEqualByComparingTo("0");
         assertThat(afterApproval.used()).isEqualByComparingTo("3");
@@ -193,6 +202,8 @@ class LeaveIntegrationTest {
                 .andExpect(status().isCreated()).andReturn();
         LeaveRequestDtos.Response request1 = objectMapper.readValue(created1.getResponse().getContentAsString(), LeaveRequestDtos.Response.class);
 
+        // Nobody may decide their own request, so a different person is the caller for the decision.
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(UUID.randomUUID()));
         mockMvc.perform(post("/api/v1/leave/requests/" + request1.id() + "/decisions")
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -200,6 +211,7 @@ class LeaveIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
 
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(employeeId));
         LeaveBalanceDtos.Response afterRejection = fetchSelfBalance();
         assertThat(afterRejection.reserved()).isEqualByComparingTo("0");
         assertThat(afterRejection.used()).isEqualByComparingTo("0");
@@ -252,12 +264,189 @@ class LeaveIntegrationTest {
                 .andExpect(status().isNotFound());
 
         when(organizationClient.resolveTeamScope(managerId)).thenReturn(Set.of(employeeId));
+        // being in the team is no longer enough: only the DIRECT manager (as Organization Service names them) may decide
+        mockMvc.perform(post("/api/v1/leave/requests/" + request.id() + "/decisions")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.team")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LeaveRequestDtos.DecisionRequest(Decision.APPROVED))))
+                .andExpect(status().isNotFound());
+        when(organizationClient.resolveDirectManager(employeeId)).thenReturn(Optional.of(managerId));
 
         mockMvc.perform(post("/api/v1/leave/requests/" + request.id() + "/decisions")
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.team")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LeaveRequestDtos.DecisionRequest(Decision.APPROVED))))
                 .andExpect(status().isOk());
+    }
+
+    /*
+     * Phase A: approvers and self-approval.
+     */
+
+    private void actAs(UUID employeeRef) {
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(employeeRef));
+    }
+
+    private LeaveRequestDtos.Response submit(UUID requester, List<String> roles, UUID leaveTypeId, LocalDate day) throws Exception {
+        actAs(requester);
+        MvcResult created = mockMvc.perform(post("/api/v1/leave/requests")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.create.self")).jwt(token -> token.claim("roles", roles)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LeaveRequestDtos.CreateRequest(leaveTypeId, day, day, null))))
+                .andExpect(status().isCreated()).andReturn();
+        return objectMapper.readValue(created.getResponse().getContentAsString(), LeaveRequestDtos.Response.class);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions decideAs(UUID approver, String authority, List<String> roles, UUID requestId, Decision decision) throws Exception {
+        actAs(approver);
+        return mockMvc.perform(post("/api/v1/leave/requests/" + requestId + "/decisions")
+                .with(jwt().authorities(new SimpleGrantedAuthority(authority)).jwt(token -> token.claim("roles", roles)))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new LeaveRequestDtos.DecisionRequest(decision))));
+    }
+
+    private LeaveRequestDtos.Response fetchRequest(UUID id) {
+        return requestRepository.findById(id).map(r -> new LeaveRequestDtos.Response(r.getId(), r.getEmployeeRef(), r.getLeaveTypeId(),
+                r.getStartDate(), r.getEndDate(), r.getUnits(), r.getReason(), r.getStatus(), r.getDecidedBy(), r.getDecidedAt(),
+                r.getEscalationStatus(), r.getDayPart())).orElseThrow();
+    }
+
+    @Test
+    void nobodyCanDecideTheirOwnRequest_notEvenHrOrSuperAdmin() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        for (var who : List.of(List.of("HR"), List.of("SUPER_ADMIN"), List.of("MANAGER"))) {
+            UUID me = UUID.randomUUID();
+            allocate(me, leaveTypeId, new BigDecimal("10"));
+            LeaveRequestDtos.Response request = submit(me, who, leaveTypeId, leaveDate(100 + who.get(0).length()));
+            String authority = who.contains("MANAGER") ? "leave.approve.team" : "leave.approve.all";
+            decideAs(me, authority, who, request.id(), Decision.APPROVED).andExpect(status().isForbidden());
+            assertThat(fetchRequest(request.id()).status()).as("still pending for %s", who).isEqualTo(LeaveRequestStatus.SUBMITTED);
+        }
+    }
+
+    @Test
+    void aSkipLevelManagerCannotDecideButTheDirectManagerCan() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        UUID directManager = UUID.randomUUID();
+        UUID skipLevelManager = UUID.randomUUID();
+        allocate(employee, leaveTypeId, new BigDecimal("10"));
+        when(organizationClient.resolveDirectManager(employee)).thenReturn(Optional.of(directManager));
+        when(organizationClient.resolveTeamScope(skipLevelManager)).thenReturn(Set.of(employee, directManager));
+        when(organizationClient.resolveTeamScope(directManager)).thenReturn(Set.of(employee));
+        LeaveRequestDtos.Response request = submit(employee, List.of("EMPLOYEE"), leaveTypeId, leaveDate(120));
+        assertThat(request.escalationStatus()).isEqualTo(EscalationStatus.NONE);
+
+        decideAs(skipLevelManager, "leave.approve.team", List.of("MANAGER"), request.id(), Decision.APPROVED).andExpect(status().isNotFound());
+        assertThat(fetchRequest(request.id()).status()).isEqualTo(LeaveRequestStatus.SUBMITTED);
+
+        // the approvals inbox shows the request to the direct manager only
+        actAs(skipLevelManager);
+        mockMvc.perform(get("/api/v1/leave/requests/awaiting-my-decision")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.team"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')]").isEmpty());
+        actAs(directManager);
+        mockMvc.perform(get("/api/v1/leave/requests/awaiting-my-decision")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.team"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')]").isNotEmpty());
+
+        decideAs(directManager, "leave.approve.team", List.of("MANAGER"), request.id(), Decision.APPROVED).andExpect(status().isOk());
+        assertThat(fetchRequest(request.id()).status()).isEqualTo(LeaveRequestStatus.APPROVED);
+    }
+
+    @Test
+    void hrRetainsOrganizationWideApprovalOfEmployeeLeave() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, leaveTypeId, new BigDecimal("10"));
+        when(organizationClient.resolveDirectManager(employee)).thenReturn(Optional.of(UUID.randomUUID()));
+        LeaveRequestDtos.Response request = submit(employee, List.of("EMPLOYEE"), leaveTypeId, leaveDate(130));
+
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.APPROVED).andExpect(status().isOk());
+    }
+
+    @Test
+    void anHrRequestNeedsAnotherHrApproverOrASuperAdmin() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID hrRequester = UUID.randomUUID();
+        allocate(hrRequester, leaveTypeId, new BigDecimal("10"));
+        LeaveRequestDtos.Response request = submit(hrRequester, List.of("HR"), leaveTypeId, leaveDate(140));
+        assertThat(request.escalationStatus()).isEqualTo(EscalationStatus.AWAITING_PEER_APPROVER);
+
+        UUID manager = UUID.randomUUID();
+        when(organizationClient.resolveDirectManager(hrRequester)).thenReturn(Optional.of(manager));
+        decideAs(manager, "leave.approve.team", List.of("MANAGER"), request.id(), Decision.APPROVED).andExpect(status().isNotFound());
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("ADMIN"), request.id(), Decision.APPROVED).andExpect(status().isNotFound());
+        decideAs(hrRequester, "leave.approve.all", List.of("HR"), request.id(), Decision.APPROVED).andExpect(status().isForbidden());
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.APPROVED).andExpect(status().isOk());
+    }
+
+    @Test
+    void aSuperAdminRequestStaysPendingUntilAnotherSuperAdminDecides_andIsListedForEscalation() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID superAdmin = UUID.randomUUID();
+        allocate(superAdmin, leaveTypeId, new BigDecimal("10"));
+        LeaveRequestDtos.Response request = submit(superAdmin, List.of("SUPER_ADMIN"), leaveTypeId, leaveDate(150));
+        assertThat(request.escalationStatus()).isEqualTo(EscalationStatus.AWAITING_ANOTHER_SUPER_ADMIN);
+
+        // HR cannot decide it, and it is not even offered to HR
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.APPROVED).andExpect(status().isNotFound());
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("HR")))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')]").isEmpty());
+        // the requester does not see their own request there either
+        actAs(superAdmin);
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("SUPER_ADMIN")))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')]").isEmpty());
+        assertThat(fetchRequest(request.id()).status()).isEqualTo(LeaveRequestStatus.SUBMITTED);
+
+        // another Super Admin sees it, and can decide it
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("SUPER_ADMIN")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')].escalationStatus").value("AWAITING_ANOTHER_SUPER_ADMIN"));
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("SUPER_ADMIN"), request.id(), Decision.APPROVED).andExpect(status().isOk());
+    }
+
+    @Test
+    void anEmployeeWithNoDirectManagerIsFlaggedForHrAndManagersCannotUseTheEscalationList() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, leaveTypeId, new BigDecimal("10"));
+        when(organizationClient.lookupDirectManager(employee)).thenReturn(OrganizationClient.ManagerLookup.NO_MANAGER);
+        LeaveRequestDtos.Response request = submit(employee, List.of("EMPLOYEE"), leaveTypeId, leaveDate(160));
+        assertThat(request.escalationStatus()).isEqualTo(EscalationStatus.NO_DIRECT_MANAGER);
+
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("HR")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')].escalationStatus").value("NO_DIRECT_MANAGER"));
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.team"))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.read.self"))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void decidedRequestsLeaveTheNeedsEscalationList() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, leaveTypeId, new BigDecimal("10"));
+        when(organizationClient.lookupDirectManager(employee)).thenReturn(OrganizationClient.ManagerLookup.NO_MANAGER);
+        LeaveRequestDtos.Response request = submit(employee, List.of("EMPLOYEE"), leaveTypeId, leaveDate(170));
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.REJECTED).andExpect(status().isOk());
+
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("HR")))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')]").isEmpty());
     }
 
     /*
@@ -451,5 +640,198 @@ class LeaveIntegrationTest {
             ids.add(UUID.fromString(item.get("id").asText()));
         }
         return ids;
+    }
+
+    @Test
+    void anEmployeeWhoseManagerCouldNotBeLookedUpAtSubmissionIsStillFoundByTheEscalationList() throws Exception {
+        UUID leaveTypeId = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, leaveTypeId, new BigDecimal("10"));
+        // a plain employee token cannot read reporting relations: the answer is unknown, so nothing is flagged
+        when(organizationClient.lookupDirectManager(employee)).thenReturn(OrganizationClient.ManagerLookup.UNKNOWN);
+        LeaveRequestDtos.Response request = submit(employee, List.of("EMPLOYEE"), leaveTypeId, leaveDate(180));
+        assertThat(request.escalationStatus()).isEqualTo(EscalationStatus.NONE);
+
+        // the HR token can read them, and finds that the employee has no manager
+        when(organizationClient.lookupDirectManager(employee)).thenReturn(OrganizationClient.ManagerLookup.NO_MANAGER);
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("HR")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + request.id() + "')].escalationStatus").value("NO_DIRECT_MANAGER"));
+
+        // an employee who does have a manager is not listed
+        UUID other = UUID.randomUUID();
+        allocate(other, leaveTypeId, new BigDecimal("10"));
+        when(organizationClient.lookupDirectManager(other)).thenReturn(OrganizationClient.ManagerLookup.UNKNOWN);
+        LeaveRequestDtos.Response normal = submit(other, List.of("EMPLOYEE"), leaveTypeId, leaveDate(181));
+        when(organizationClient.lookupDirectManager(other)).thenReturn(OrganizationClient.ManagerLookup.of(UUID.randomUUID()));
+        actAs(UUID.randomUUID());
+        mockMvc.perform(get("/api/v1/leave/requests/needs-escalation")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.approve.all")).jwt(t -> t.claim("roles", List.of("HR")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + normal.id() + "')]").isEmpty());
+    }
+
+    /*
+     * Phase B: overlap and half-day rules.
+     */
+
+    private org.springframework.test.web.servlet.ResultActions submitRaw(UUID requester, UUID leaveTypeId, LocalDate start, LocalDate end, DayPart part) throws Exception {
+        actAs(requester);
+        return mockMvc.perform(post("/api/v1/leave/requests")
+                .with(jwt().authorities(new SimpleGrantedAuthority("leave.create.self")).jwt(token -> token.claim("roles", List.of("EMPLOYEE"))))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new LeaveRequestDtos.CreateRequest(leaveTypeId, start, end, "Phase B", part))));
+    }
+
+    private LeaveRequestDtos.Response read(org.springframework.test.web.servlet.ResultActions actions) throws Exception {
+        return objectMapper.readValue(actions.andReturn().getResponse().getContentAsString(), LeaveRequestDtos.Response.class);
+    }
+
+    @Test
+    void overlappingLeaveForTheSameEmployeeIsRefused_butOtherEmployeesAndFreeDaysAreNot() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("30"));
+        submitRaw(employee, type, leaveDate(200), leaveDate(202), null).andExpect(status().isCreated());
+
+        // same days, partly the same days, one day inside: all refused with a clear message
+        submitRaw(employee, type, leaveDate(200), leaveDate(202), null).andExpect(status().isConflict());
+        submitRaw(employee, type, leaveDate(202), leaveDate(204), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("overlaps another leave request")));
+        submitRaw(employee, type, leaveDate(201), leaveDate(201), null).andExpect(status().isConflict());
+        // touching but not overlapping is fine
+        submitRaw(employee, type, leaveDate(203), leaveDate(203), null).andExpect(status().isCreated());
+        submitRaw(employee, type, leaveDate(199), leaveDate(199), null).andExpect(status().isCreated());
+
+        // another employee may take the same days
+        UUID other = UUID.randomUUID();
+        allocate(other, type, new BigDecimal("30"));
+        submitRaw(other, type, leaveDate(200), leaveDate(202), null).andExpect(status().isCreated());
+        // the refused attempts reserved nothing: 3 + 1 + 1 days
+        actAs(employee);
+        assertThat(fetchSelfBalance().reserved()).isEqualByComparingTo("5");
+    }
+
+    @Test
+    void rejectedAndCancelledRequestsDoNotBlockNewOnes() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("30"));
+        LeaveRequestDtos.Response first = read(submitRaw(employee, type, leaveDate(210), leaveDate(211), null).andExpect(status().isCreated()));
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), first.id(), Decision.REJECTED).andExpect(status().isOk());
+        LeaveRequestDtos.Response second = read(submitRaw(employee, type, leaveDate(210), leaveDate(211), null).andExpect(status().isCreated()));
+        actAs(employee);
+        mockMvc.perform(post("/api/v1/leave/requests/" + second.id() + "/cancel")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.cancel.self"))))
+                .andExpect(status().isOk());
+        submitRaw(employee, type, leaveDate(210), leaveDate(211), null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void halfDaysAreMorningOrAfternoonOnASingleDate_andTwoHalvesMakeAWholeDay() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("10"));
+        LeaveRequestDtos.Response morning = read(submitRaw(employee, type, leaveDate(220), leaveDate(220), DayPart.MORNING).andExpect(status().isCreated()));
+        assertThat(morning.dayPart()).isEqualTo(DayPart.MORNING);
+        assertThat(morning.units()).isEqualByComparingTo("0.5");
+
+        // the afternoon of the same date is free; a second morning and a whole day are not
+        LeaveRequestDtos.Response afternoon = read(submitRaw(employee, type, leaveDate(220), leaveDate(220), DayPart.AFTERNOON).andExpect(status().isCreated()));
+        assertThat(afternoon.units()).isEqualByComparingTo("0.5");
+        submitRaw(employee, type, leaveDate(220), leaveDate(220), DayPart.MORNING).andExpect(status().isConflict());
+        submitRaw(employee, type, leaveDate(220), leaveDate(220), null).andExpect(status().isConflict());
+        submitRaw(employee, type, leaveDate(219), leaveDate(221), DayPart.FULL).andExpect(status().isConflict());
+
+        // only a single date can be a half day
+        submitRaw(employee, type, leaveDate(230), leaveDate(231), DayPart.MORNING).andExpect(status().isUnprocessableEntity());
+        // the balance counts half days as 0.5
+        actAs(employee);
+        assertThat(fetchSelfBalance().reserved()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void aRequestWithNoDayPartStaysAWholeDayRequest() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("10"));
+        LeaveRequestDtos.Response whole = read(submitRaw(employee, type, leaveDate(240), leaveDate(242), null).andExpect(status().isCreated()));
+        assertThat(whole.dayPart()).isEqualTo(DayPart.FULL);
+        assertThat(whole.units()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void simultaneousRequestsForTheSameDaysLetExactlyOneThrough() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("10"));
+        when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(employee));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        try {
+            List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                results.add(pool.submit(() -> submitRaw(employee, type, leaveDate(250), leaveDate(250), null).andReturn().getResponse().getStatus()));
+            }
+            List<Integer> statuses = new ArrayList<>();
+            for (var result : results) {
+                statuses.add(result.get());
+            }
+            assertThat(statuses).filteredOn(code -> code == 201).hasSize(1);
+            assertThat(statuses).filteredOn(code -> code == 409).hasSize(5);
+        } finally {
+            pool.shutdown();
+        }
+        actAs(employee);
+        assertThat(fetchSelfBalance().reserved()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void leaveOnApprovedWorkFromHomeDaysIsRefusedAtSubmissionAndAtApproval() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("10"));
+        when(attendanceClient.approvedWfhOverlap(org.mockito.ArgumentMatchers.eq(employee), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new AttendanceClient.WfhOverlap(true, true, leaveDate(260), leaveDate(262)));
+        submitRaw(employee, type, leaveDate(261), leaveDate(261), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("approved work-from-home")));
+
+        // while Attendance cannot answer, fail-closed: submission is refused
+        when(attendanceClient.approvedWfhOverlap(org.mockito.ArgumentMatchers.eq(employee), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(AttendanceClient.WfhOverlap.UNKNOWN);
+        submitRaw(employee, type, leaveDate(261), leaveDate(261), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("Attendance service is unavailable")));
+
+        // when Attendance is reachable and returns no overlap, submission succeeds
+        when(attendanceClient.approvedWfhOverlap(org.mockito.ArgumentMatchers.eq(employee), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(AttendanceClient.WfhOverlap.NONE);
+        LeaveRequestDtos.Response request = read(submitRaw(employee, type, leaveDate(261), leaveDate(261), null).andExpect(status().isCreated()));
+
+        // work from home is approved afterwards: the approval is refused, the request stays pending
+        when(attendanceClient.approvedWfhOverlap(org.mockito.ArgumentMatchers.eq(employee), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new AttendanceClient.WfhOverlap(true, true, leaveDate(260), leaveDate(262)));
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.APPROVED).andExpect(status().isConflict());
+        assertThat(fetchRequest(request.id()).status()).isEqualTo(LeaveRequestStatus.SUBMITTED);
+        // rejecting is still possible
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), request.id(), Decision.REJECTED).andExpect(status().isOk());
+    }
+
+    @Test
+    void approvalRechecksOverlapAgainstOtherActiveRequests() throws Exception {
+        UUID type = annualLeaveTypeId();
+        UUID employee = UUID.randomUUID();
+        allocate(employee, type, new BigDecimal("10"));
+        LeaveRequestDtos.Response first = read(submitRaw(employee, type, leaveDate(270), leaveDate(271), null).andExpect(status().isCreated()));
+        // a second request for the same days that got in some other way (for example data from before this rule)
+        LeaveRequest sneaked = new LeaveRequest(UUID.randomUUID(), employee, type, leaveDate(271), leaveDate(272), new BigDecimal("2"),
+                "legacy", "test", Instant.now());
+        sneaked.route(com.growdigitalbridge.leave.domain.RequesterTier.STANDARD, EscalationStatus.NONE);
+        requestRepository.save(sneaked);
+
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), sneaked.getId(), Decision.APPROVED).andExpect(status().isConflict());
+        assertThat(fetchRequest(sneaked.getId()).status()).isEqualTo(LeaveRequestStatus.SUBMITTED);
+        // the same clash is seen from the other side: the first request overlaps the pending second one
+        decideAs(UUID.randomUUID(), "leave.approve.all", List.of("HR"), first.id(), Decision.APPROVED).andExpect(status().isConflict());
     }
 }

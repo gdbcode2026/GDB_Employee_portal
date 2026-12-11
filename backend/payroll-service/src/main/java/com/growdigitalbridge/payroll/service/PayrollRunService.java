@@ -5,11 +5,15 @@ import com.growdigitalbridge.payroll.api.dto.PayrollRunDtos;
 import com.growdigitalbridge.payroll.calculation.CalculationResult;
 import com.growdigitalbridge.payroll.calculation.PayrollCalculationEngine;
 import com.growdigitalbridge.payroll.client.EmployeeClient;
+import com.growdigitalbridge.payroll.domain.PayrollAttendanceCorrection;
+import com.growdigitalbridge.payroll.domain.PayrollCorrectionRunFlag;
 import com.growdigitalbridge.payroll.domain.PayrollPeriod;
 import com.growdigitalbridge.payroll.domain.PayrollPeriodStatus;
 import com.growdigitalbridge.payroll.domain.PayrollRun;
 import com.growdigitalbridge.payroll.domain.PayrollRunStatus;
 import com.growdigitalbridge.payroll.domain.PayrollRunType;
+import com.growdigitalbridge.payroll.repository.PayrollAttendanceCorrectionRepository;
+import com.growdigitalbridge.payroll.repository.PayrollCorrectionRunFlagRepository;
 import com.growdigitalbridge.payroll.repository.PayrollExceptionRepository;
 import com.growdigitalbridge.payroll.repository.PayrollPeriodRepository;
 import com.growdigitalbridge.payroll.repository.PayrollRunLineRepository;
@@ -23,6 +27,7 @@ import jakarta.persistence.Tuple;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -79,6 +84,8 @@ public class PayrollRunService {
     private final OutboxEventWriter outboxEventWriter;
     private final PayrollAuditLog auditLog;
     private final com.growdigitalbridge.payroll.payslip.PayslipGenerationService payslipGenerationService;
+    private final PayrollAttendanceCorrectionRepository correctionRepository;
+    private final PayrollCorrectionRunFlagRepository correctionFlagRepository;
     private final TransactionTemplate transactionTemplate;
 
     public PayrollRunService(PayrollRunRepository repository, PayrollPeriodRepository periodRepository,
@@ -86,6 +93,8 @@ public class PayrollRunService {
                               EmployeeClient employeeClient, PayrollCalculationEngine calculationEngine,
                               OutboxEventWriter outboxEventWriter, PayrollAuditLog auditLog,
                               com.growdigitalbridge.payroll.payslip.PayslipGenerationService payslipGenerationService,
+                              PayrollAttendanceCorrectionRepository correctionRepository,
+                              PayrollCorrectionRunFlagRepository correctionFlagRepository,
                               PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.periodRepository = periodRepository;
@@ -96,6 +105,8 @@ public class PayrollRunService {
         this.outboxEventWriter = outboxEventWriter;
         this.auditLog = auditLog;
         this.payslipGenerationService = payslipGenerationService;
+        this.correctionRepository = correctionRepository;
+        this.correctionFlagRepository = correctionFlagRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -282,6 +293,7 @@ public class PayrollRunService {
                     "employeeCount", r.getEmployeeSnapshot().size()), correlationId);
         });
 
+        flagPreExistingCorrections(id);
         payslipGenerationService.generatePayslipsForRun(id, actor, correlationId);
         return toResponse(find(id));
     }
@@ -295,6 +307,19 @@ public class PayrollRunService {
             auditLog.selfApprovalRejected(run.getId(), actor, correlationId);
             throw new AccessDeniedException("The identity that initiated payroll run " + run.getId() + " may not approve, reject, or finalize it.");
         }
+    }
+
+    private void flagPreExistingCorrections(UUID runId) {
+        transactionTemplate.executeWithoutResult(status -> {
+            PayrollRun run = find(runId);
+            PayrollPeriod period = periodRepository.findById(run.getPeriodId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Payroll period " + run.getPeriodId() + " was not found."));
+            List<PayrollAttendanceCorrection> unflagged = correctionRepository.findUnflaggedForRun(
+                    run.getEmployeeSnapshot(), period.getStartDate(), period.getEndDate(), runId);
+            Instant now = Instant.now();
+            unflagged.forEach(c -> correctionFlagRepository.save(
+                    new PayrollCorrectionRunFlag(UUID.randomUUID(), c.getId(), runId, now)));
+        });
     }
 
     private PayrollRun find(UUID id) {

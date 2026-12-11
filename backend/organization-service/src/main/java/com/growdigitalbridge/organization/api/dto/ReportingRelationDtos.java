@@ -22,4 +22,7 @@ public final class ReportingRelationDtos {
                             ReportingRelationStatus status) { }
 
     public record ScopeResponse(UUID managerEmployeeRef, List<UUID> employeeRefs) { }
+
+    /** The employee's current direct manager; {@code managerEmployeeRef} is null when there is no active manager. */
+    public record ManagerResponse(UUID employeeRef, UUID managerEmployeeRef) { }
 }

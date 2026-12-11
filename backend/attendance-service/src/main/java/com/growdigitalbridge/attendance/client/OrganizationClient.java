@@ -50,5 +50,26 @@ public class OrganizationClient {
         }
     }
 
+    /** Whether {@code managerEmployeeRef} is the employee's direct manager. Fails closed: false if unknown. */
+    public boolean isDirectManager(UUID managerEmployeeRef, UUID employeeRef) {
+        String token = CurrentBearerToken.resolve();
+        if (token == null) {
+            return false;
+        }
+        try {
+            ManagerResponse response = restClient.get()
+                    .uri("/api/v1/organization/reporting-relations/manager-of/{employeeRef}", employeeRef)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .body(ManagerResponse.class);
+            return response != null && managerEmployeeRef.equals(response.managerEmployeeRef());
+        } catch (RestClientException e) {
+            log.warn("Failed to resolve the direct manager from Organization Service for employee {}: {}", employeeRef, e.getMessage());
+            return false;
+        }
+    }
+
+    private record ManagerResponse(UUID employeeRef, UUID managerEmployeeRef) { }
+
     private record ScopeResponse(UUID managerEmployeeRef, List<UUID> employeeRefs) { }
 }

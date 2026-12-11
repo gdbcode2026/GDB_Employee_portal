@@ -1,4 +1,6 @@
 import { apiClient, ApiError } from "@/lib/api/client";
+import { EmployeeOptionsProvider, EmployeeSelect } from "@/components/EmployeePicker";
+import { loadEmployeeOptions } from "@/lib/employees";
 import type { LeaveBalance, LeaveRequest, LeaveType, PageResponse } from "@/lib/api/types";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { PageHeader } from "@/components/PageHeader";
@@ -6,9 +8,12 @@ import { StatCard } from "@/components/StatCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { formatDate } from "@/lib/format";
-import { balanceLabel, canCancelLeave, sortBalances } from "@/lib/leave";
+import { balanceLabel, canCancelLeave, dayPartLabel, sortBalances } from "@/lib/leave";
 import { LeaveApplyForm } from "./LeaveApplyForm";
 import { CancelLeaveButton } from "./CancelLeaveButton";
+import { LeaveBalanceForm } from "./LeaveBalanceForm";
+import { AdjustBalanceForm } from "./AdjustBalanceForm";
+import { getCurrentSession } from "@/lib/auth/session";
 
 async function safe<T>(promise: Promise<T>): Promise<T | null> {
   try {
@@ -18,7 +23,8 @@ async function safe<T>(promise: Promise<T>): Promise<T | null> {
   }
 }
 
-export default async function LeavePage() {
+export default async function LeavePage({ searchParams }: { searchParams: Promise<{ employeeId?: string }> }) {
+  const employeeId = (await searchParams).employeeId?.trim() ?? "";
   let balances: LeaveBalance[];
   try {
     balances = await apiClient.get<LeaveBalance[]>("/api/v1/leave/balances/me");
@@ -41,7 +47,17 @@ export default async function LeavePage() {
 
   const leaveTypeById = new Map((leaveTypes ?? []).map((type) => [type.id, type.name]));
 
+  const session = await safe(getCurrentSession());
+  const canAllocate = session?.permissions?.includes("leave.approve.all") ?? false;
+  const employeeBalances =
+    canAllocate && employeeId
+      ? await safe(apiClient.get<LeaveBalance[]>(`/api/v1/leave/balances?employeeId=${encodeURIComponent(employeeId)}`))
+      : null;
+
+  const employees = canAllocate ? await loadEmployeeOptions() : null;
+
   return (
+    <EmployeeOptionsProvider options={employees}>
     <section aria-labelledby="leave-heading">
       <PageHeader title="Leave" description="View your balances and manage leave requests." />
 
@@ -86,6 +102,7 @@ export default async function LeavePage() {
                   <td>{leaveTypeById.get(request.leaveTypeId) ?? "Leave"}</td>
                   <td>
                     {formatDate(request.startDate)} &ndash; {formatDate(request.endDate)}
+                    {dayPartLabel(request.dayPart) && <span className="muted"> ({dayPartLabel(request.dayPart)})</span>}
                   </td>
                   <td>{request.units}</td>
                   <td>
@@ -109,6 +126,53 @@ export default async function LeavePage() {
           <LeaveApplyForm leaveTypes={leaveTypes} />
         )}
       </div>
+
+      {canAllocate && (
+        <div className="card" style={{ marginTop: "1.25rem" }}>
+          <div className="card-header">
+            <h2>Allocate leave balance</h2>
+          </div>
+          <LeaveBalanceForm leaveTypes={leaveTypes ?? []} />
+
+          <h3>Adjust an existing balance</h3>
+          <form className="form-grid">
+            <label>
+              Employee
+              <EmployeeSelect name="employeeId" required defaultValue={employeeId} />
+            </label>
+            <div>
+              <button type="submit" className="btn btn-ghost">Load balances</button>
+            </div>
+          </form>
+          {employeeId && employeeBalances === null && (
+            <p role="alert" className="field-error">Balances could not be loaded for that employee.</p>
+          )}
+          {employeeBalances?.length === 0 && <p>No balances are allocated to this employee.</p>}
+          {employeeBalances && employeeBalances.length > 0 && (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Balance</th>
+                  <th>Used</th>
+                  <th>Allocated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortBalances(employeeBalances, leaveTypeById).map((balance) => (
+                  <tr key={balance.id}>
+                    <td>{balanceLabel(leaveTypeById.get(balance.leaveTypeId), balance.periodYear)}</td>
+                    <td>{balance.used}</td>
+                    <td>
+                      <AdjustBalanceForm id={balance.id} allocated={balance.allocated} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </section>
+    </EmployeeOptionsProvider>
   );
 }

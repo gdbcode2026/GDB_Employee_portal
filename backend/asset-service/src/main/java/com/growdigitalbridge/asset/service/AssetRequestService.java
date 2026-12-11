@@ -5,7 +5,9 @@ import com.growdigitalbridge.asset.domain.AssetRequest;
 import com.growdigitalbridge.asset.domain.AssetRequestStatus;
 import com.growdigitalbridge.asset.repository.AssetRequestRepository;
 import com.growdigitalbridge.asset.service.exception.InvalidRequestException;
+import com.growdigitalbridge.asset.service.exception.ResourceNotFoundException;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -13,7 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Owns AssetRequest submission and the application of its eventual approval outcome.
+ * Owns AssetRequest submission and its approval outcome. An asset administrator can approve or
+ * reject a submitted request directly (see {@link #decide}); a Workflow instance started against
+ * the request still works, and whichever decides first wins.
  *
  * Per the explicit instruction to integrate with Workflow "through the documented
  * WORKFLOW_COMPLETED contract only": this service never calls Workflow Service to start an
@@ -42,6 +46,38 @@ public class AssetRequestService {
                 .orElseThrow(() -> new AccessDeniedException("Could not resolve the caller's own employee reference."));
         AssetRequest assetRequest = new AssetRequest(UUID.randomUUID(), self, request.type(), request.justification(), actor, Instant.now());
         repository.save(assetRequest);
+        return toResponse(assetRequest);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetRequestDtos.Response> listPending() {
+        return repository.findByStatusOrderByCreatedAtAsc(AssetRequestStatus.SUBMITTED).stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetRequestDtos.Response> listOwn(Authentication authentication) {
+        UUID self = accessGuard.resolveSelf(authentication)
+                .orElseThrow(() -> new AccessDeniedException("Could not resolve the caller's own employee reference."));
+        return repository.findByEmployeeRefOrderByCreatedAtDesc(self).stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * Approves or rejects a SUBMITTED request. Nobody may decide their own request, so a caller
+     * whose employee reference cannot be resolved is refused rather than assumed to be someone else.
+     */
+    @Transactional
+    public AssetRequestDtos.Response decide(UUID id, AssetRequestStatus decision, Authentication authentication, String actor) {
+        AssetRequest assetRequest = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Asset request " + id + " was not found."));
+        UUID self = accessGuard.resolveSelf(authentication)
+                .orElseThrow(() -> new AccessDeniedException("Could not resolve the caller's own employee reference."));
+        if (self.equals(assetRequest.getEmployeeRef())) {
+            throw new AccessDeniedException("You cannot decide your own asset request.");
+        }
+        if (assetRequest.getStatus() != AssetRequestStatus.SUBMITTED) {
+            throw new InvalidRequestException("Only a submitted asset request can be approved or rejected.");
+        }
+        assetRequest.decide(decision, actor, Instant.now());
         return toResponse(assetRequest);
     }
 

@@ -16,4 +16,9 @@ public class RestClientConfig {
     RestClient employeeRestClient(EmployeeClientProperties properties) {
         return RestClient.builder().baseUrl(properties.baseUrl()).build();
     }
+
+    @Bean
+    RestClient leaveRestClient(LeaveClientProperties properties) {
+        return RestClient.builder().baseUrl(properties.baseUrl()).build();
+    }
 }

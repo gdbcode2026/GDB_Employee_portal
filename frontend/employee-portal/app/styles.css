@@ -107,8 +107,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   flex-direction: column;
   z-index: 40;
   transform: translateX(0);
-  transition: transform 0.22s ease;
+  transition: transform 0.22s ease, width 0.22s ease;
 }
+.app-shell.sidebar-collapsed .app-sidebar { transform: translateX(-100%); }
+.app-shell.sidebar-collapsed .app-main-region { margin-left: 0; }
 .app-sidebar-brand {
   display: flex;
   align-items: center;
@@ -136,8 +138,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-size: 0.72rem;
   color: rgba(255, 255, 255, 0.65);
 }
-.app-sidebar-close {
-  display: none;
+.app-sidebar-toggle {
+  display: inline-flex;
+  margin-left: auto;
+  cursor: pointer;
 }
 
 .sidebar-nav {
@@ -196,6 +200,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  transition: margin-left 0.22s ease;
 }
 
 .app-header {
@@ -222,6 +227,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   color: var(--color-ink-700);
 }
 .app-header-menu-btn:hover { background: var(--color-surface-muted); }
+.app-shell.sidebar-collapsed .app-header-menu-btn { display: inline-flex; }
 
 .app-search {
   flex: 1;
@@ -336,7 +342,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .app-sidebar { transform: translateX(-100%); box-shadow: var(--shadow-lg); }
   .app-shell.nav-open .app-sidebar { transform: translateX(0); }
   .app-shell.nav-open .sidebar-backdrop { display: block; }
-  .app-sidebar-close { display: inline-flex; margin-left: auto; }
   .app-main-region { margin-left: 0; }
   .app-header-menu-btn { display: inline-flex; }
   .app-content { padding: 1.25rem 1.1rem 2.5rem; }
@@ -654,6 +659,16 @@ form button { align-self: flex-start; }
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
 .form-row > div { flex: 1; min-width: 10rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .inline-form { max-width: none; }
+.form-stack { gap: 0.75rem; }
+.form-grid { display: flex; flex-direction: column; gap: 0.75rem; max-width: 40rem; }
+.form-grid > label, .form-grid > div:not([style]), .field { display: flex; flex-direction: column; gap: 0.25rem; }
+.form-grid button { align-self: flex-start; }
+.field-label { font-size: 0.82rem; font-weight: 600; }
+.input, .field-input { box-sizing: border-box; min-width: 0; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.filter-bar { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+.filter-bar label { font-size: 0.85rem; font-weight: 500; white-space: nowrap; }
+.filter-bar select { padding: 0.35rem 0.5rem; border: 1px solid var(--color-border); border-radius: 4px; font-size: 0.85rem; min-width: 14rem; }
 
 /* Directory / search form -------------------------------------------- */
 .search-form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; max-width: none; }

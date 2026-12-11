@@ -16,6 +16,11 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     Optional<AttendanceRecord> findByEmployeeRefAndWorkDate(UUID employeeRef, LocalDate workDate);
 
+    /** Locks the day while a correction is applied, so two approvals cannot both change it. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from AttendanceRecord a where a.id = :id")
+    Optional<AttendanceRecord> findForUpdate(@Param("id") UUID id);
+
     /*
      * The optional {@code from}/{@code to} bounds (both inclusive) are written as
      * {@code coalesce(:param, <sentinel date>)}, the same pattern as Expense Service's

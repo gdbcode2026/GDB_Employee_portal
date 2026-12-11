@@ -79,6 +79,10 @@ export const apiClient = {
   get: <T>(path: string): Promise<T> => request<T>(path, { method: "GET" }),
   post: <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) }),
+  putBytes: <T>(path: string, body: ArrayBuffer, contentType: string): Promise<T> =>
+    request<T>(path, { method: "PUT", body, headers: { "Content-Type": contentType } }),
   patch: <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown): Promise<T> =>
+    request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
 };

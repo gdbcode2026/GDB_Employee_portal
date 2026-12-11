@@ -15,6 +15,7 @@ export function GoalStatusControl({ id, status }: { id: string; status: GoalStat
       <input type="hidden" name="id" value={id} />
       <select
         name="status"
+        key={status}
         defaultValue={status}
         disabled={isPending}
         onChange={(event) => event.currentTarget.form?.requestSubmit()}

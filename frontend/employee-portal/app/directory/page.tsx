@@ -6,6 +6,8 @@ import { PermissionDeniedNotice } from "@/components/PermissionDeniedNotice";
 import { EmptyState } from "@/components/EmptyState";
 import { Pagination } from "@/components/Pagination";
 import { PageHeader } from "@/components/PageHeader";
+import { getCurrentSession } from "@/lib/auth/session";
+import { CreateEmployeeForm } from "./CreateEmployeeForm";
 
 interface DirectorySearchParams {
   query?: string;
@@ -52,7 +54,12 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
   search.set("size", "20");
 
   try {
-    const result = await apiClient.get<PageResponse<EmployeeSummary>>(`/api/v1/employees?${search.toString()}`);
+    const [result, session] = await Promise.all([
+      apiClient.get<PageResponse<EmployeeSummary>>(`/api/v1/employees?${search.toString()}`),
+      getCurrentSession().catch(() => null),
+    ]);
+    const canCreateEmployee = session?.permissions.includes("employee.update.all") ?? false;
+
     return (
       <section aria-labelledby="directory-heading">
         <PageHeader title="Employee Directory" description="Search and browse colleagues across GDB." />
@@ -92,6 +99,15 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
             </>
           )}
         </div>
+
+        {canCreateEmployee && (
+          <div className="card" style={{ marginTop: "1.25rem" }}>
+            <div className="card-header">
+              <h2>Add employee</h2>
+            </div>
+            <CreateEmployeeForm />
+          </div>
+        )}
       </section>
     );
   } catch (error) {

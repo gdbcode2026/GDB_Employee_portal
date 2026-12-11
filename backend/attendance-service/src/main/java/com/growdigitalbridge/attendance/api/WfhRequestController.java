@@ -30,10 +30,18 @@ class WfhRequestController {
     @GetMapping
     PageResponse<WfhRequestDtos.Response> list(Authentication authentication,
                                                 @RequestParam(required = false) UUID employeeId,
+                                                @RequestParam(required = false) com.growdigitalbridge.attendance.domain.WfhRequestStatus status,
                                                 @RequestParam(defaultValue = "0") int page,
                                                 @RequestParam(defaultValue = "20") int size,
                                                 @RequestParam(required = false) String sort) {
-        return service.list(authentication, employeeId, PagingSupport.of(page, size, sort, "createdAt"));
+        return service.list(authentication, employeeId, status, PagingSupport.of(page, size, sort, "createdAt"));
+    }
+
+    @GetMapping("/approved-overlap")
+    WfhRequestDtos.OverlapResponse approvedOverlap(Authentication authentication, @RequestParam UUID employeeId,
+                                                    @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+                                                    @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to) {
+        return service.approvedOverlap(authentication, employeeId, from, to);
     }
 
     @PostMapping

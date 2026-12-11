@@ -68,6 +68,12 @@ public class SecurityConfig {
                         .hasAnyAuthority("leave.read.team", "leave.read.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leave/balances").hasAuthority("leave.approve.all")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/leave/balances/*").hasAuthority("leave.approve.all")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leave/requests/approved-overlap")
+                        .hasAnyAuthority("leave.read.self", "leave.read.team", "leave.read.all",
+                                "wfh.create.self", "wfh.approve.team", "wfh.approve.all")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leave/requests/awaiting-my-decision")
+                        .hasAnyAuthority("leave.approve.team", "leave.approve.all")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leave/requests/needs-escalation").hasAuthority("leave.approve.all")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leave/requests")
                         .hasAnyAuthority("leave.read.self", "leave.read.team", "leave.read.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leave/requests/*/cancel").hasAuthority("leave.cancel.self")

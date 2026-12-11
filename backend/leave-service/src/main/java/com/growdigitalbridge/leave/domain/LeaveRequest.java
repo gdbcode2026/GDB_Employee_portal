@@ -47,6 +47,18 @@ public class LeaveRequest {
     @Column(name = "decided_at")
     private Instant decidedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "day_part", nullable = false, length = 16)
+    private DayPart dayPart = DayPart.FULL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "requester_tier", length = 16)
+    private RequesterTier requesterTier;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "escalation_status", nullable = false, length = 32)
+    private EscalationStatus escalationStatus = EscalationStatus.NONE;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -80,6 +92,16 @@ public class LeaveRequest {
         this.updatedBy = actor;
     }
 
+    public void setDayPart(DayPart dayPart) {
+        this.dayPart = dayPart;
+    }
+
+    /** Records which approval route this request follows (set once, when it is submitted). */
+    public void route(RequesterTier tier, EscalationStatus escalation) {
+        this.requesterTier = tier;
+        this.escalationStatus = escalation;
+    }
+
     public void decide(LeaveRequestStatus decision, String actor, Instant now) {
         this.status = decision;
         this.decidedBy = actor;
@@ -94,6 +116,9 @@ public class LeaveRequest {
         this.updatedAt = now;
     }
 
+    public DayPart getDayPart() { return dayPart; }
+    public RequesterTier getRequesterTier() { return requesterTier; }
+    public EscalationStatus getEscalationStatus() { return escalationStatus; }
     public UUID getId() { return id; }
     public UUID getEmployeeRef() { return employeeRef; }
     public UUID getLeaveTypeId() { return leaveTypeId; }

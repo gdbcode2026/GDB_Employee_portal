@@ -1,5 +1,5 @@
 import { apiClient, ApiError } from "@/lib/api/client";
-import type { PageResponse, PayrollPeriod, PayrollRunCostSummary, PayrollRunStatus } from "@/lib/api/types";
+import type { PageResponse, PayrollAttendanceCorrection, PayrollPeriod, PayrollRunCostSummary, PayrollRunStatus } from "@/lib/api/types";
 import { AuthRequiredNotice } from "@/components/AuthRequiredNotice";
 import { PermissionDeniedNotice } from "@/components/PermissionDeniedNotice";
 import { PageHeader } from "@/components/PageHeader";
@@ -7,7 +7,8 @@ import { UnavailableNotice } from "@/components/UnavailableNotice";
 import { StatCard } from "@/components/StatCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
-import { formatCurrency, formatPeriodLabel, titleCase } from "@/lib/format";
+import { formatCurrency, formatDate, formatPeriodLabel, formatTime, titleCase } from "@/lib/format";
+import { describeTimeChange } from "@/lib/approvals";
 import { summarizeRuns } from "@/lib/payroll-summary";
 
 interface PayrollSummarySearchParams {
@@ -139,6 +140,14 @@ export default async function PayrollSummaryPage({
 
   const { regular, adjustment } = summarizeRuns(runs.items);
 
+  // Approved attendance corrections that touch an already finalized run. Information only: nothing is recalculated.
+  const correctionsResult = await safe(
+    apiClient.get<PageResponse<PayrollAttendanceCorrection>>(
+      "/api/v1/payroll/attendance-corrections?affectingFinalizedOnly=true&size=20",
+    ),
+  );
+  const flagged = correctionsResult?.items ?? [];
+
   return (
     <section aria-labelledby="payroll-summary-heading">
       <PageHeader title="Payroll Cost Summary" description="Gross pay, deductions, employer contributions, and net pay by payroll run." />
@@ -146,6 +155,43 @@ export default async function PayrollSummaryPage({
       <div className="card" style={{ marginBottom: "1.25rem" }}>
         <FilterForm periods={periods} selectedPeriodId={periodId} selectedStatus={status} />
       </div>
+
+      {flagged.length > 0 && (
+        <div className="card" style={{ marginBottom: "1.25rem" }}>
+          <div className="card-header">
+            <h2>Attendance corrections affecting finalized payroll</h2>
+          </div>
+          <p className="muted">
+            Finalized runs are never recalculated. Where pay needs to change, raise an adjustment run.
+          </p>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Work date</th>
+                <th>Employee</th>
+                <th>Check in</th>
+                <th>Check out</th>
+                <th>Affected runs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flagged.map((correction) => (
+                <tr key={correction.id}>
+                  <td>{formatDate(correction.workDate)}</td>
+                  <td>Employee {correction.employeeRef.slice(0, 8)}</td>
+                  <td>{describeTimeChange(correction.originalCheckInAt, correction.correctedCheckInAt, formatTime)}</td>
+                  <td>{describeTimeChange(correction.originalCheckOutAt, correction.correctedCheckOutAt, formatTime)}</td>
+                  <td>
+                    {correction.affectedRuns
+                      .map((run) => `${formatPeriodLabel(run.year, run.month)} (${titleCase(run.runType)})`)
+                      .join(", ")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {runs.items.length === 0 ? (
         <EmptyState message="No payroll runs match this filter." icon="payroll" />

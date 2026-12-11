@@ -2,6 +2,7 @@ package com.growdigitalbridge.leave.client;
 
 import com.growdigitalbridge.leave.security.CurrentBearerToken;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -49,6 +50,57 @@ public class OrganizationClient {
             return Set.of();
         }
     }
+
+    /**
+     * The employee's current DIRECT manager (one level only). Empty when the employee has no active
+     * manager - and also when Organization Service cannot be reached, which fails closed: nobody is
+     * then treated as the manager.
+     */
+    public Optional<UUID> resolveDirectManager(UUID employeeRef) {
+        return lookupDirectManager(employeeRef).manager();
+    }
+
+    /**
+     * Like {@link #resolveDirectManager}, but says whether the answer is actually known. A caller whose
+     * token is not allowed to read reporting relations (for example a plain employee) gets "unknown",
+     * which must never be mistaken for "this employee has no manager".
+     */
+    public ManagerLookup lookupDirectManager(UUID employeeRef) {
+        String token = CurrentBearerToken.resolve();
+        if (token == null) {
+            return ManagerLookup.UNKNOWN;
+        }
+        try {
+            ManagerResponse response = restClient.get()
+                    .uri("/api/v1/organization/reporting-relations/manager-of/{employeeRef}", employeeRef)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .body(ManagerResponse.class);
+            if (response == null) {
+                return ManagerLookup.UNKNOWN;
+            }
+            return response.managerEmployeeRef() == null ? ManagerLookup.NO_MANAGER : ManagerLookup.of(response.managerEmployeeRef());
+        } catch (RestClientException e) {
+            log.warn("Failed to resolve the direct manager of employee {} from Organization Service: {}", employeeRef, e.getMessage());
+            return ManagerLookup.UNKNOWN;
+        }
+    }
+
+    /** known=false means Organization Service could not (or would not) answer. */
+    public record ManagerLookup(boolean known, Optional<UUID> manager) {
+        public static final ManagerLookup UNKNOWN = new ManagerLookup(false, Optional.empty());
+        public static final ManagerLookup NO_MANAGER = new ManagerLookup(true, Optional.empty());
+
+        public static ManagerLookup of(UUID manager) {
+            return new ManagerLookup(true, Optional.of(manager));
+        }
+
+        public boolean confirmedNoManager() {
+            return known && manager.isEmpty();
+        }
+    }
+
+    private record ManagerResponse(UUID employeeRef, UUID managerEmployeeRef) { }
 
     private record ScopeResponse(UUID managerEmployeeRef, List<UUID> employeeRefs) { }
 }

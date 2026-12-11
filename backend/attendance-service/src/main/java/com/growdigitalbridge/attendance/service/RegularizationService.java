@@ -4,10 +4,12 @@ import com.growdigitalbridge.attendance.api.dto.Decision;
 import com.growdigitalbridge.attendance.api.dto.PageResponse;
 import com.growdigitalbridge.attendance.api.dto.RegularizationDtos;
 import com.growdigitalbridge.attendance.domain.AttendanceRecord;
+import com.growdigitalbridge.attendance.domain.AttendanceStatus;
 import com.growdigitalbridge.attendance.domain.RegularizationRequest;
 import com.growdigitalbridge.attendance.domain.RegularizationStatus;
 import com.growdigitalbridge.attendance.repository.AttendanceRecordRepository;
 import com.growdigitalbridge.attendance.repository.RegularizationRequestRepository;
+import com.growdigitalbridge.attendance.service.exception.ConflictException;
 import com.growdigitalbridge.attendance.service.exception.InvalidLifecycleTransitionException;
 import com.growdigitalbridge.attendance.service.exception.InvalidRequestException;
 import com.growdigitalbridge.attendance.service.exception.ResourceNotFoundException;
@@ -56,6 +58,11 @@ public class RegularizationService {
         if (request.requestedCheckInAt() == null && request.requestedCheckOutAt() == null) {
             throw new InvalidRequestException("At least one corrected check-in or check-out time must be provided.");
         }
+        recordRepository.findByEmployeeRefAndWorkDate(employeeRef, request.workDate())
+                .filter(record -> record.getStatus() == AttendanceStatus.FINALIZED)
+                .ifPresent(record -> {
+                    throw new ConflictException("Attendance for " + request.workDate() + " is finalized. Request an attendance correction instead.");
+                });
         Instant now = Instant.now();
         RegularizationRequest regularization = new RegularizationRequest(UUID.randomUUID(), employeeRef, request.workDate(),
                 request.requestedCheckInAt(), request.requestedCheckOutAt(), request.reason(), actor, now);
@@ -64,20 +71,28 @@ public class RegularizationService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<RegularizationDtos.Response> list(Authentication authentication, UUID employeeId, Pageable pageable) {
+    public PageResponse<RegularizationDtos.Response> list(Authentication authentication, UUID employeeId, RegularizationStatus status, Pageable pageable) {
         AttendanceAccessGuard.ListScope scope = accessGuard.resolveListScope(authentication);
         if (!scope.allowed()) {
             throw new AccessDeniedException("Listing regularization requests requires self, team, or all read scope.");
         }
         Page<RegularizationRequest> page;
         if (scope.unrestricted()) {
-            page = employeeId == null ? repository.findAll(pageable) : repository.searchWithinScope(Set.of(employeeId), pageable);
+            page = employeeId == null ? all(status, pageable) : within(Set.of(employeeId), status, pageable);
         } else if (scope.allowedIds().isEmpty() || (employeeId != null && !scope.allowedIds().contains(employeeId))) {
             page = Page.empty(pageable);
         } else {
-            page = repository.searchWithinScope(employeeId != null ? Set.of(employeeId) : scope.allowedIds(), pageable);
+            page = within(employeeId != null ? Set.of(employeeId) : scope.allowedIds(), status, pageable);
         }
         return PageResponse.of(page.map(this::toResponse));
+    }
+
+    private Page<RegularizationRequest> all(RegularizationStatus status, Pageable pageable) {
+        return status == null ? repository.findAll(pageable) : repository.findByStatus(status, pageable);
+    }
+
+    private Page<RegularizationRequest> within(java.util.Collection<UUID> employeeRefs, RegularizationStatus status, Pageable pageable) {
+        return status == null ? repository.searchWithinScope(employeeRefs, pageable) : repository.findByEmployeeRefInAndStatus(employeeRefs, status, pageable);
     }
 
     @Transactional
@@ -85,6 +100,9 @@ public class RegularizationService {
                                                String actor, UUID correlationId) {
         RegularizationRequest regularization = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Regularization request " + id + " was not found."));
+        if (accessGuard.requireSelf(authentication).equals(regularization.getEmployeeRef())) {
+            throw new AccessDeniedException("You cannot decide your own regularization request.");
+        }
         if (!scopeChecker.canDecide(authentication, regularization.getEmployeeRef(),
                 "attendance.regularize.approve.team", "attendance.regularize.approve.all")) {
             throw new ResourceNotFoundException("Regularization request " + id + " was not found.");
@@ -95,6 +113,12 @@ public class RegularizationService {
 
         Instant now = Instant.now();
         if (request.decision() == Decision.APPROVED) {
+            recordRepository.findByEmployeeRefAndWorkDate(regularization.getEmployeeRef(), regularization.getWorkDate())
+                    .filter(existing -> existing.getStatus() == AttendanceStatus.FINALIZED)
+                    .ifPresent(existing -> {
+                        throw new ConflictException("Attendance for " + regularization.getWorkDate()
+                                + " has been finalized. Reject this request and ask for an attendance correction instead.");
+                    });
             AttendanceRecord record = recordRepository.findByEmployeeRefAndWorkDate(regularization.getEmployeeRef(), regularization.getWorkDate())
                     .orElseGet(() -> recordRepository.save(new AttendanceRecord(UUID.randomUUID(), regularization.getEmployeeRef(),
                             regularization.getWorkDate(), regularization.getRequestedCheckInAt(), actor, now)));

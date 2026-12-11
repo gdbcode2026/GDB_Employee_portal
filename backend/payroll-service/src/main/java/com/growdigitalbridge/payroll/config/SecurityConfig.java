@@ -101,6 +101,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/runs/*/finalize").hasAuthority("payroll.approve")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/runs/*/adjustments").hasAuthority("payroll.process")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payroll/runs", "/api/v1/payroll/runs/*").hasAuthority("payroll.read.all")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payroll/attendance-corrections").hasAuthority("payroll.read.all")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/compensations").hasAuthority("payroll.process")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/payroll/compensations/*").hasAuthority("payroll.process")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payroll/compensations", "/api/v1/payroll/compensations/*")

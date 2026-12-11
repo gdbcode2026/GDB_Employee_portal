@@ -67,3 +67,32 @@ export async function submitRegularization(_previous: ActionState, formData: For
   }
   return afterMutation("Regularization request submitted.");
 }
+
+export async function submitCorrection(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const workDate = normalize(formData.get("workDate"));
+  const reason = normalize(formData.get("reason"));
+  const proposedCheckInAt = normalize(formData.get("proposedCheckInAt"));
+  const proposedCheckOutAt = normalize(formData.get("proposedCheckOutAt"));
+
+  if (!workDate || !reason) {
+    return { status: "error", message: "Work date and reason are required." };
+  }
+  if (!proposedCheckInAt && !proposedCheckOutAt) {
+    return { status: "error", message: "Enter the correct check-in time, check-out time, or both." };
+  }
+
+  try {
+    await apiClient.post("/api/v1/attendance/corrections", {
+      workDate,
+      reason,
+      proposedCheckInAt: proposedCheckInAt ? new Date(proposedCheckInAt).toISOString() : undefined,
+      proposedCheckOutAt: proposedCheckOutAt ? new Date(proposedCheckOutAt).toISOString() : undefined,
+    });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { status: "error", message: error.detail ?? error.title ?? "The correction could not be requested." };
+    }
+    return { status: "error", message: "Something went wrong. Please try again." };
+  }
+  return afterMutation("Correction requested. Your approver will review it.");
+}

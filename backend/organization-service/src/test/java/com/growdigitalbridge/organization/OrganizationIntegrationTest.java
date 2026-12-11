@@ -116,6 +116,38 @@ class OrganizationIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void managerOfReturnsOnlyTheDirectManagerNeverASkipLevelManager() throws Exception {
+        UUID director = UUID.randomUUID();
+        UUID manager = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID nobody = UUID.randomUUID();
+        createRelation(manager, director, LocalDate.now().minusDays(3));
+        createRelation(employee, manager, LocalDate.now().minusDays(2));
+
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + employee)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.managerEmployeeRef").value(manager.toString()));
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + manager)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(jsonPath("$.managerEmployeeRef").value(director.toString()));
+        // an employee with no active manager answers 200 with a null manager, not an error
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + director)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.managerEmployeeRef").doesNotExist());
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + nobody)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("organization.scope.read"))))
+                .andExpect(jsonPath("$.managerEmployeeRef").doesNotExist());
+        // the lookup is not open to callers without an organization capability
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + employee)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("leave.read.self"))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/organization/reporting-relations/manager-of/" + employee))
+                .andExpect(status().isUnauthorized());
+    }
+
     /**
      * Regression coverage for the least-privilege fix: Manager is granted
      * {@code organization.scope.read}, not {@code organization.read}/{@code manage}, so the

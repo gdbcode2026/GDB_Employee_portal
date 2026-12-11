@@ -58,4 +58,13 @@ class ReportingRelationController {
     ReportingRelationDtos.ScopeResponse scope(@PathVariable UUID managerEmployeeRef) {
         return service.resolveScope(managerEmployeeRef);
     }
+
+    /**
+     * The employee's direct (one-level) manager. Used by Leave Service to decide who may approve
+     * an employee's leave - only this manager, not a skip-level manager.
+     */
+    @GetMapping("/manager-of/{employeeRef}")
+    ReportingRelationDtos.ManagerResponse managerOf(@PathVariable UUID employeeRef) {
+        return service.resolveDirectManager(employeeRef);
+    }
 }

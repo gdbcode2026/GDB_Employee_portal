@@ -134,6 +134,44 @@ export interface RegularizationRequest {
   decidedAt: string | null;
 }
 
+// Mirrors backend/attendance-service CorrectionDtos.Response: a change to a FINALIZED day.
+export type CorrectionStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export interface AttendanceCorrection {
+  id: string;
+  attendanceId: string;
+  employeeRef: string;
+  workDate: string;
+  originalCheckInAt: string | null;
+  originalCheckOutAt: string | null;
+  proposedCheckInAt: string | null;
+  proposedCheckOutAt: string | null;
+  reason: string;
+  status: CorrectionStatus;
+  requestedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  exceptionalOverride?: boolean;
+}
+
+// Mirrors backend/payroll-service PayrollCorrectionDtos.Response.
+export interface PayrollAttendanceCorrection {
+  id: string;
+  correctionId: string;
+  attendanceId: string;
+  employeeRef: string;
+  workDate: string;
+  originalCheckInAt: string | null;
+  originalCheckOutAt: string | null;
+  correctedCheckInAt: string | null;
+  correctedCheckOutAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  receivedAt: string;
+  affectedRuns: { runId: string; runType: PayrollRunType; year: number; month: number; flaggedAt: string }[];
+}
+
 export interface RegularizationCreateRequest {
   workDate: string;
   requestedCheckInAt?: string;
@@ -143,6 +181,11 @@ export interface RegularizationCreateRequest {
 
 // Mirrors backend/leave-service response DTOs field for field.
 export type LeaveRequestStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
+// Whole day (the default), or the morning or afternoon half of a single date.
+export type LeaveDayPart = "FULL" | "MORNING" | "AFTERNOON";
+
+// Why a pending leave request needs HR or a Super Admin to step in (there are no automatic timers).
+export type LeaveEscalationStatus = "NONE" | "NO_DIRECT_MANAGER" | "AWAITING_PEER_APPROVER" | "AWAITING_ANOTHER_SUPER_ADMIN";
 
 export interface LeaveType {
   id: string;
@@ -172,6 +215,22 @@ export interface LeaveRequest {
   status: LeaveRequestStatus;
   decidedBy: string | null;
   decidedAt: string | null;
+  escalationStatus: LeaveEscalationStatus;
+  dayPart: LeaveDayPart;
+}
+
+// Mirrors backend/attendance-service WfhRequestDtos.Response.
+export type WfhRequestStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export interface WfhRequest {
+  id: string;
+  employeeRef: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: WfhRequestStatus;
+  decidedBy: string | null;
+  decidedAt: string | null;
 }
 
 export interface LeaveRequestCreateRequest {
@@ -179,6 +238,7 @@ export interface LeaveRequestCreateRequest {
   startDate: string;
   endDate: string;
   reason?: string;
+  dayPart?: LeaveDayPart;
 }
 
 // Mirrors backend/expense-service response DTOs field for field.
@@ -229,7 +289,32 @@ export interface Asset {
   updatedAt: string;
 }
 
+export type AssetRequestStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+
+export interface AssetRequest {
+  id: string;
+  employeeRef: string;
+  type: string;
+  justification: string | null;
+  status: AssetRequestStatus;
+  workflowRef: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // Mirrors backend/performance-service response DTOs field for field.
+export type ReviewCycleStatus = "ACTIVE" | "CLOSED";
+
+export interface ReviewCycle {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: ReviewCycleStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type GoalStatus = "OPEN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 
 export interface Goal {
@@ -298,6 +383,46 @@ export interface ProjectTask {
   status: ProjectTaskStatus;
   priority: TaskPriority;
   dueDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Mirrors backend/project-service ProjectMembershipDtos.Response field for field.
+export type MembershipRole = "OWNER" | "MEMBER" | "VIEWER";
+export type MembershipStatus = "ACTIVE" | "REMOVED";
+
+export interface ProjectMember {
+  id: string;
+  projectId: string;
+  employeeRef: string;
+  role: MembershipRole;
+  status: MembershipStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Mirrors backend/workflow-service DTOs field for field.
+export type WorkflowRequestType = "LEAVE" | "WFH" | "ATTENDANCE_REGULARIZATION" | "EXPENSE" | "ASSET_REQUEST" | "DOCUMENT_REQUEST";
+export type WorkflowInstanceStatus = "RUNNING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+
+export interface WorkflowDefinition {
+  id: string;
+  requestType: WorkflowRequestType;
+  definitionVersion: number;
+  rulesJson: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowInstance {
+  id: string;
+  definitionId: string;
+  subjectType: WorkflowRequestType;
+  subjectRef: string;
+  requesterRef: string;
+  status: WorkflowInstanceStatus;
+  dueAt: string | null;
+  tasks: ApprovalTask[];
   createdAt: string;
   updatedAt: string;
 }
@@ -403,6 +528,139 @@ export interface PayrollRunCostSummary {
   totalEmployerContributions: number;
   totalNetPay: number;
   finalizedAt: string | null;
+}
+
+export interface PayrollRun {
+  id: string;
+  periodId: string;
+  runType: PayrollRunType;
+  correctsRunId: string | null;
+  status: PayrollRunStatus;
+  employeeCount: number;
+  lineCount: number;
+  exceptionCount: number;
+  initiatedBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  finalizedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CompensationComponentType = "EARNING" | "DEDUCTION" | "EMPLOYER_CONTRIBUTION";
+
+export interface PayComponent {
+  id: string;
+  code: string;
+  name: string;
+  type: CompensationComponentType;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CompensationStatus = "ACTIVE" | "INACTIVE";
+
+export interface CompensationComponent {
+  id: string;
+  componentCode: string;
+  componentType: CompensationComponentType;
+  amount: number;
+  prorationPolicyCode: string | null;
+  calculationStrategyCode: string | null;
+}
+
+export interface EmployeeCompensation {
+  id: string;
+  employeeRef: string;
+  currency: string;
+  payFrequency: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: CompensationStatus;
+  components: CompensationComponent[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StatutoryRuleType = "PF" | "ESI" | "PROFESSIONAL_TAX" | "TDS" | "OTHER";
+export type StatutoryRuleCalculationType = "FIXED_AMOUNT" | "PERCENTAGE" | "THRESHOLD_BASED" | "SLAB_BASED" | "PROGRESSIVE_TAX";
+export type StatutoryRuleStatus = "DRAFT" | "ACTIVE" | "INACTIVE";
+
+export interface StatutoryRuleBracket {
+  order: number;
+  lowerBound: number;
+  upperBound: number | null;
+  fixedAmount: number | null;
+  percentage: number | null;
+}
+
+export interface StatutoryRuleParameters {
+  amount: number | null;
+  percentage: number | null;
+  wageBasisComponentCode: string | null;
+  minWage: number | null;
+  maxWage: number | null;
+  cap: number | null;
+  brackets: StatutoryRuleBracket[] | null;
+}
+
+export interface StatutoryRule {
+  id: string;
+  code: string;
+  ruleType: StatutoryRuleType;
+  jurisdiction: string | null;
+  taxRegime: string | null;
+  ruleVersion: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: StatutoryRuleStatus;
+  calculationType: StatutoryRuleCalculationType;
+  parameters: StatutoryRuleParameters;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StatutoryApplicabilityStatus = "APPLICABLE" | "NOT_APPLICABLE" | "PENDING_VERIFICATION";
+
+export interface StatutoryProfile {
+  id: string;
+  employeeRef: string;
+  pfStatus: StatutoryApplicabilityStatus;
+  pfUan: string | null;
+  pfMemberId: string | null;
+  pfEffectiveFrom: string | null;
+  pfEffectiveTo: string | null;
+  esiStatus: StatutoryApplicabilityStatus;
+  esiIdentifier: string | null;
+  esiEffectiveFrom: string | null;
+  esiEffectiveTo: string | null;
+  ptStatus: StatutoryApplicabilityStatus;
+  ptJurisdiction: string | null;
+  ptEffectiveFrom: string | null;
+  ptEffectiveTo: string | null;
+  taxRegime: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PayrollExceptionReason =
+  | "NO_EFFECTIVE_COMPENSATION"
+  | "MISSING_STATUTORY_PROFILE"
+  | "MISSING_PF_IDENTIFIER"
+  | "MISSING_ESI_IDENTIFIER"
+  | "INVALID_EFFECTIVE_DATES";
+export type PayrollExceptionStatus = "OPEN" | "RESOLVED";
+
+export interface PayrollException {
+  id: string;
+  runId: string;
+  employeeRef: string;
+  reason: PayrollExceptionReason;
+  status: PayrollExceptionStatus;
+  detectedAt: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
 }
 
 export interface PayslipDownloadResponse {

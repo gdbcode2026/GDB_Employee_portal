@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.growdigitalbridge.leave.api.dto.LeaveBalanceDtos;
 import com.growdigitalbridge.leave.api.dto.LeaveRequestDtos;
 import com.growdigitalbridge.leave.api.dto.LeaveTypeDtos;
+import com.growdigitalbridge.leave.client.AttendanceClient;
 import com.growdigitalbridge.leave.client.EmployeeClient;
 import com.growdigitalbridge.leave.client.OrganizationClient;
 import com.growdigitalbridge.platform.common.event.DomainEvent;
@@ -83,10 +84,15 @@ class LeaveMessagingIntegrationTest {
     @MockitoBean
     private OrganizationClient organizationClient;
 
+    @MockitoBean
+    private AttendanceClient attendanceClient;
+
     @Test
     void submittingLeaveIsPublishedToTheDomainEventsExchange() throws Exception {
         UUID employeeId = UUID.randomUUID();
         when(employeeClient.resolveSelfEmployeeRef()).thenReturn(Optional.of(employeeId));
+        when(attendanceClient.approvedWfhOverlap(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(AttendanceClient.WfhOverlap.NONE);
 
         MvcResult typesResult = mockMvc.perform(get("/api/v1/leave/types")
                         .with(jwt().authorities(new SimpleGrantedAuthority("leave.read.self"))))

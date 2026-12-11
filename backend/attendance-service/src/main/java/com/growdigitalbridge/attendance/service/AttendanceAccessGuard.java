@@ -30,6 +30,17 @@ public class AttendanceAccessGuard {
         return employeeClient.resolveSelfEmployeeRef();
     }
 
+    /** Whether {@code targetEmployeeRef} is the caller themselves. Nobody may approve or finalize their own records. */
+    public boolean isSelf(Authentication authentication, UUID targetEmployeeRef) {
+        return resolveSelf(authentication).map(targetEmployeeRef::equals).orElse(false);
+    }
+
+    /** The caller's own employee id, or a 403 when it cannot be resolved (self-approval could not be ruled out). */
+    public UUID requireSelf(Authentication authentication) {
+        return resolveSelf(authentication).orElseThrow(() ->
+                new org.springframework.security.access.AccessDeniedException("Your employee profile could not be resolved, so this action cannot be completed."));
+    }
+
     public boolean canRead(Authentication authentication, UUID targetEmployeeRef) {
         if (hasAuthority(authentication, "attendance.read.all")) {
             return true;
@@ -44,8 +55,14 @@ public class AttendanceAccessGuard {
         return false;
     }
 
-    /** {@code attendance.finalize.team} is the only documented finalize permission - no self/all variant exists. */
+    /**
+     * {@code attendance.finalize.all} (HR, Super Admin) covers everyone; {@code .team} only the reporting subtree.
+     * Finalizing one's own record is refused separately, whatever the permissions.
+     */
     public boolean canFinalize(Authentication authentication, UUID targetEmployeeRef) {
+        if (hasAuthority(authentication, "attendance.finalize.all")) {
+            return true;
+        }
         return hasAuthority(authentication, "attendance.finalize.team") && isWithinCallersTeamScope(authentication, targetEmployeeRef);
     }
 
